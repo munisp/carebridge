@@ -1,4 +1,4 @@
-image: "registry.example.invalid/carebridge-africa:v0.2.0"
+image: "registry.example.invalid/carebridge-africa:v0.3.0"
 runtimeSecret: carebridge-africa-runtime
 hostname: carebridge-africa.example.invalid
 tlsSecret: carebridge-africa-tls

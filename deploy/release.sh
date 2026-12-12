@@ -21,5 +21,6 @@ if [ "${1:-validate}" = deploy ]; then
  helm upgrade --install "$name" chart --namespace "$name" --kube-context "$CONTEXT" --atomic --wait --timeout 12m --set-string image="$IMAGE" --set-string hostname="$HOST"
  kube rollout status deployment/"$name-api" --timeout=2m
  kube rollout status deployment/"$name-worker" --timeout=2m
+ kube rollout status deployment/"$name-alerts" --timeout=2m
  curl --fail --max-time 10 "https://$HOST/ready"
 fi

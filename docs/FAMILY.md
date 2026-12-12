@@ -2,9 +2,9 @@
 
 ## Experience for a sponsor abroad
 
-A beneficiary can choose whether their assigned sponsor sees check-ins. When enabled, the sponsor dashboard refreshes every five seconds while open and immediately when the tab becomes visible. It shows new beneficiary updates, the current visit date, caregiver status, the source of each event and the time in the browser's locale and Lagos. The feed clears on a failed refresh and reconnects. This is an online activity feed. Background tabs and slow connections can delay delivery. It does not offer continuous location, vitals, clinical monitoring or emergency response.
+A beneficiary can choose whether their assigned sponsor sees check-ins. When enabled, the sponsor dashboard refreshes every five seconds while open and immediately when the tab becomes visible. It shows new beneficiary updates, the current visit date, caregiver status, the source of each event and the time in the browser's locale and Lagos. The feed clears on a failed refresh and reconnects. This is an online activity feed. Background tabs and slow connections can delay delivery. The optional live panel adds visit GPS, wearable readings, video and urgent notifications. See [LIVE.md](LIVE.md) for limitations.
 
-A beneficiary can select Checked in, Please call me or Request coordinator follow-up. A caregiver can report On the way, Arrived, Visit underway, Visit ended or Unable to reach family on the scheduled Nigerian day. A coordinator records completion independently. Updates are human reports and are not proof of presence. The sponsor sees the most recent 30 shared events. Calls and urgent responses are handled by people. There are no automatic SMS, phone or WhatsApp alerts. A sponsor must keep the dashboard open for the live feed.
+A beneficiary can select Checked in, Please call me or Request coordinator follow-up. A caregiver can report On the way, Arrived, Visit underway, Visit ended or Unable to reach family on the scheduled Nigerian day. A coordinator records completion independently. Updates are human reports and are not proof of presence. The sponsor sees the most recent 30 shared events. Calls and urgent responses are handled by people. Opted-in contacts may receive SMS and WhatsApp alerts when messaging is configured. Keep the dashboard open for the live feed.
 
 ## Consent and access
 

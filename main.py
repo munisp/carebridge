@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
 import ops
-import portal, family
+import portal, family, monitoring
 from flask import g
 import access, billing, agents, specialist, requests
 
@@ -42,6 +42,7 @@ def db():
 with db() as q:
     if dsn:
         q("SELECT pg_advisory_xact_lock(487701)")
+    monitoring.init(q)
     access.init(q)
     ops.init(q)
     billing.init(q)
@@ -76,6 +77,11 @@ def identity():
             issuer=issuer,
             options={"require": ["exp", "sub", "tenant"]},
         )
+        g.phone = (
+            claims.get("phone_number")
+            if claims.get("phone_number_verified") is True
+            else None
+        )
         roles = claims["resource_access"][d.slug]["roles"]
         if set(roles) & portal.external:
             if set(roles) & {"admin", "operator", "reader"}:
@@ -97,6 +103,7 @@ def identity():
 access.install(app, db, issuer)
 ops.install(app, identity, db)
 billing.install(app, db, identity, dsn)
+monitoring.install(app, db, identity, dsn)
 
 
 def staff():
@@ -199,6 +206,8 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         if actor in row.get("authors", []):
                             abort(403)
                     d.apply(s, action, p, today())
+                    if action in ("share", "unshare", "cancel", "refund", "settle"):
+                        monitoring.clear(q, tenant, p["id"])
                     if action == "cancel":
                         q(
                             "UPDATE contracts SET status='stop_requested',url=NULL WHERE tenant=? AND subject=? AND status!='cancelled'",
@@ -208,6 +217,28 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         row = next(r for r in s["items"] if r["id"] == p["id"])
                         if actor not in row.setdefault("authors", []):
                             row["authors"].append(actor)
+            if action in (
+                "tick",
+                "suspend",
+                "vet",
+                "complete",
+                "progress",
+                "reassign",
+                "request",
+                "confirm",
+            ):
+                for member in s["items"]:
+                    if not monitoring.shared(member):
+                        monitoring.clear(q, tenant, member["id"])
+                    elif not monitoring.active_visit(s, member):
+                        raw = q(
+                            "SELECT body FROM live_rooms WHERE tenant=? AND subject=?",
+                            (tenant, member["id"]),
+                        ).fetchone()
+                        if raw:
+                            room = json.loads(raw[0])
+                            room.pop("gps", None)
+                            monitoring.save(q, tenant, member["id"], room)
             agents.schedule(q, tenant, s, today())
             n += 1
             event = dict(

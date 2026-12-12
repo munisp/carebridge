@@ -1,6 +1,10 @@
 # CareBridge Africa
 
-**Version 0.2.0 • staging candidate**
+**Version 0.3.0 • staging candidate**
+
+## Live connections
+
+Start with [the live demo and deployment guide](docs/LIVE.md). After installing requirements.txt, run python live_demo.py for a disposable beneficiary, sponsor and caregiver session. Use fictional data only. Messages are simulated. [See the test dashboard](docs/Live-Preview.png).
 
 ## Family and network pilot
 

@@ -1,7 +1,7 @@
 {{- $name := .Chart.Name }}
 {{- if not (has .Values.scheduler (list "temporal" "cron")) }}{{ fail "choose temporal or cron" }}{{ end }}
-{{- range $role := list "api" "worker" }}
-{{- if or (eq $role "api") (eq $.Values.scheduler "temporal") }}
+{{- range $role := list "api" "worker" "alerts" }}
+{{- if or (ne $role "worker") (eq $.Values.scheduler "temporal") }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -65,6 +65,8 @@ spec:
             httpGet: {path: /health, port: http}
             initialDelaySeconds: 25
             timeoutSeconds: 4
+          {{- else if eq $role "alerts" }}
+          command: ["python","alerts.py"]
           {{- else }}
           command: ["python","worker.py","serve"]
           {{- end }}

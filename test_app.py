@@ -4,6 +4,9 @@ folder = tempfile.TemporaryDirectory()
 os.environ["DB"] = folder.name + "/test.db"
 for k in [
     "MODEL_PROTOCOL",
+    "FAMILY_ALERTS",
+    "ICE_SERVERS",
+    "REVIEWED_RULES",
     "OPS_WEBHOOK",
     "OPS_SIGNING_KEY",
     "SAM_API_KEY",

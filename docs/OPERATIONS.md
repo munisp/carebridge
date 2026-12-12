@@ -1,4 +1,6 @@
-# carebridge-africa | Release 0.2.0 operating guide
+# carebridge-africa | Release 0.3.0 operating guide
+
+See [LIVE.md](LIVE.md) for the additional alert worker, live connections and test boundaries.
 
 ## Release decision
 
@@ -12,7 +14,7 @@ Configure FHIR_URL, FHIR_TENANT and FHIR_TOKEN to look up free slots for a staff
 
 ## Evidence from the build environment
 
-- Compiled Go and Rust, ran 27 automated tests on SQLite and reran those cases on an isolated PostgreSQL 16 instance. Coverage includes tenant separation, role handling, duplicate receipts, incorrect amounts, failure and recovery, stale work and domain transitions. See test_app.py and test_services.py. Go routes to Python on localhost. Rust runs the product calculation. The UI uses JavaScript.
+- Compiled Go and Rust, ran 43 automated tests on SQLite and reran those cases on an isolated PostgreSQL 16 instance. Coverage includes tenant separation, role handling, duplicate receipts, incorrect amounts, failure and recovery, stale work and domain transitions. See test_app.py and test_services.py. Go routes to Python on localhost. Rust runs the product calculation. The UI uses JavaScript.
 - Exercised the dashboard, a complete example workflow, agent inbox and disconnected billing page through Chromium, Gunicorn and the Go gateway. The main browser check used synthetic records with demo privileges. A second two-session check used signed local identities to verify that a sponsor sees a check-in and loses access on the refresh after withdrawal.
 - Ran a real Temporal development service and worker activity with a disposable Postgres instance. Confirmed the scheduled queue reached review. The production Temporal namespace, TLS and worker failover need acceptance.
 - Used librdkafka's local mock broker for protocol-level publishing. Ran the synthetic Parquet, Delta Lake and DataFusion example. These checks do not validate managed Kafka, the production data lake or event delivery semantics across a cluster.
