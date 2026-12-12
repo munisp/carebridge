@@ -317,6 +317,17 @@ def work(db, dsn, handler=None, urgent=False, limit=10, only=None):
                 return
             oid, t, m, k, raw, n, prev, created = op
             payload = json.loads(raw)
+            if k == "transfer" and (
+                q(
+                    "SELECT 1 FROM payout_holds WHERE tenant=? AND subject=?", (t, m)
+                ).fetchone()
+                or not eligible(q, t, m, k, payload)
+            ):
+                q(
+                    "UPDATE operations SET state=? WHERE id=?",
+                    ("review" if n else "held", oid),
+                )
+                continue
             if not eligible(q, t, m, k, payload):
                 q(
                     "UPDATE operations SET state=? WHERE id=?",

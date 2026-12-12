@@ -1,6 +1,8 @@
 # CareBridge Africa
 
-**Version 0.5.0 • supervised automation pilot**
+**Version 0.6.0 • supervised automation pilot**
+
+Read the [supervisor guide](docs/OVERSIGHT.md) for the review queue, decision log, new permissions, responder handoffs and financial holds. It supersedes earlier instructions for those workflows.
 
 Start with [the new workflow and deployment guide](docs/AUTOMATION.md). Run `python pilot.py --serve` in a clean environment after installing requirements.txt. This exercises enrollment through simulated settlement and a critical visit drill. The 0.5.0 guide supersedes earlier screening, visit, pagination and payment instructions.
 

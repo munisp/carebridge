@@ -108,3 +108,108 @@ dd {
   background: #e0f5ed;
   color: #105749;
 }
+#oversight {
+  background: white;
+  border: 1px solid #dce4e7;
+  border-radius: 16px;
+  margin-top: 20px;
+  padding: 18px 22px;
+}
+.queuehead,
+.switches,
+.reviewrow {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.queuehead {
+  justify-content: space-between;
+}
+.queuehead h2,
+.reviewrow p {
+  margin: 0;
+}
+.queuehead label {
+  color: #146b62;
+  font-size: 11px;
+  letter-spacing: 1.5px;
+}
+#total,
+.areaflag,
+.urgentflag {
+  padding: 4px 10px;
+  font-size: 13px;
+  font-weight: 650;
+  background: #e6f3ef;
+  color: #125e55;
+  border-radius: 20px;
+}
+#total {
+  vertical-align: middle;
+}
+.urgentflag {
+  background: #ffe4d7;
+  color: #852706;
+}
+.switches button,
+.reviewrow button {
+  font-size: 14px;
+  padding: 7px 12px;
+}
+.switches button[aria-pressed="true"] {
+  background: #125e55;
+  color: white;
+}
+.reviewrow {
+  padding: 14px 0;
+  border-top: 1px solid #e7ebed;
+}
+.reviewrow > div {
+  flex: 1;
+  min-width: 135px;
+  overflow-wrap: anywhere;
+}
+.reviewrow p,
+#work > p {
+  font-size: 14px;
+  color: #465969;
+}
+.reviewrow button {
+  margin-left: auto;
+  color: #105749;
+}
+.reviewrow button:disabled {
+  color: #647381;
+  background: #eef2f5;
+  cursor: default;
+}
+#work {
+  max-height: 300px;
+  overflow: auto;
+  margin-top: 14px;
+}
+#guard {
+  padding: 12px 15px;
+  color: #694717;
+  background: #fff3df;
+  border-radius: 10px;
+}
+#group {
+  scroll-margin-top: 20px;
+}
+@media (max-width: 540px) {
+  #oversight {
+    padding: 14px;
+  }
+  .switches {
+    gap: 5px;
+  }
+  .switches button {
+    padding: 7px 8px;
+    font-size: 13px;
+  }
+  .reviewrow > div {
+    min-width: 60%;
+  }
+}

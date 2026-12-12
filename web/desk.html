@@ -30,12 +30,27 @@
         ></label>
       </section>
       <section id="stats"></section>
+      <section id="oversight" hidden aria-label="Human review">
+        <div class="queuehead">
+          <div>
+            <label>SUPERVISOR WORKSPACE</label>
+            <h2>Review queue <span id="total"></span></h2>
+          </div>
+          <div class="switches">
+            <button id="allreviews">Open</button>
+            <button id="mine">Available to me</button>
+            <button id="past">Decision log</button>
+          </div>
+        </div>
+        <div id="work"></div>
+      </section>
       <div id="tabs"></div>
       <div class="split">
         <article>
           <h2 id="group">Loading</h2>
           <select aria-label="Task" id="task"></select>
           <form id="run">
+            <p id="guard" hidden></p>
             <div id="inputs"></div>
             <button class="primary" id="submit">Save</button>
           </form>

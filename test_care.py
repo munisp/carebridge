@@ -346,7 +346,11 @@ class Care(unittest.TestCase):
         def submit(role, a=None, expect=200, **p):
             def identity():
                 g.assignment = principals[role]
-                return tenant, role, [role]
+                return (
+                    tenant,
+                    role,
+                    [role, "quality_reviewer"] if role == "admin" else [role],
+                )
 
             with patch.object(main, "identity", identity), patch.object(
                 main, "issuer", "https://example.invalid"

@@ -2,7 +2,7 @@
 
 import datetime as dt, json, time, math, os, re
 from flask import abort, g
-import domain, family, exchange, logistics as L
+import domain, family, exchange, logistics as L, oversight
 from common import require, text, uid, date, cents
 
 forms = {}
@@ -16,8 +16,15 @@ privileges = {
 }
 
 
-def authorized(action, roles):
-    return not strict() or action not in privileges or privileges[action] in roles
+privileges.update(oversight.EXTRA)
+
+
+def authorized(action, roles, authenticated=False):
+    return (
+        not (strict() or authenticated)
+        or action not in privileges
+        or privileges[action] in roles
+    )
 
 
 def register(group, a, roles, fields="", **options):
@@ -26,6 +33,8 @@ def register(group, a, roles, fields="", **options):
     )
 
 
+for action, fields in oversight.ACTIONS.items():
+    register("Oversight", action, "admin", fields)
 register("Network", "screen", "admin", "provider candidate_reference consent_reference")
 register("Network", "clear", "admin", "provider review")
 register(

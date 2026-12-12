@@ -9,7 +9,88 @@ const node = (name, text) => {
   if (text != null) n.textContent = text;
   return n;
 };
-let state, group, selected;
+let state,
+  group,
+  selected,
+  reviewMode = "allreviews";
+function queue() {
+  const box = el("oversight"),
+    list = el("work");
+  box.hidden = !state?.review_queue;
+  list.replaceChildren();
+  if (box.hidden) return;
+  for (const mode of ["allreviews", "mine", "past"]) {
+    el(mode).setAttribute("aria-pressed", String(mode === reviewMode));
+    el(mode).onclick = () => {
+      reviewMode = mode;
+      queue();
+    };
+  }
+  const history = reviewMode === "past";
+  const jobs = history
+    ? state.decisions
+    : state.review_queue.filter((x) => reviewMode !== "mine" || x.enabled);
+  el("total").textContent = String(jobs.length);
+  for (const x of jobs) {
+    const row = node("div");
+    row.className = "reviewrow";
+    const mid = history ? x.subject : x.member;
+    const name =
+      state.members.find((m) => m.id === mid)?.name || mid || "Network";
+    const area = node("span", history ? "#" + x.revision : x.area);
+    area.className = x.urgent ? "urgentflag" : "areaflag";
+    const content = node("div");
+    content.append(node("strong", history ? label(x.action) : x.title));
+    const info = history
+      ? [
+          name,
+          x.target !== mid ? x.target : "",
+          x.actor,
+          x.authority,
+          new Date(x.at * 1000).toLocaleString(),
+        ]
+      : [name, x.detail];
+    content.append(node("p", info.filter(Boolean).join(" · ")));
+    row.append(area, content);
+    if (history) {
+      if (Object.keys(x.summary).length) {
+        const details = node("details");
+        details.append(node("summary", "Details"), describe(x.summary));
+        content.append(details);
+      }
+    } else {
+      const b = node("button", x.enabled ? label(x.action) : "Restricted");
+      b.disabled = !x.enabled;
+      b.onclick = () => {
+        if (state.members.some((m) => m.id === mid)) member.value = mid;
+        group = state.forms[x.action].group;
+        task.value = "";
+        el("search").value = "";
+        show();
+        task.value = x.action;
+        inputs();
+        for (const [key, value] of Object.entries(x.fields)) {
+          const field = el("run").elements.namedItem(key);
+          if (field) field.value = value;
+        }
+        msg.textContent = "";
+        task.focus();
+        el("group").scrollIntoView({ block: "start" });
+      };
+      row.append(b);
+    }
+    list.append(row);
+  }
+  if (!jobs.length)
+    list.append(
+      node(
+        "p",
+        history
+          ? "No decisions recorded yet."
+          : "No outstanding reviews in this view.",
+      ),
+    );
+}
 function options(box, items, prev) {
   box.replaceChildren(...items.map(([id, title]) => new Option(title, id)));
   if (items.some((i) => i[0] === prev)) box.value = prev;
@@ -148,6 +229,8 @@ function inputs() {
     wrap = el("inputs");
   wrap.replaceChildren();
   const hints = {
+    recipient: "Keycloak subject of the incoming responder",
+    offline_reference: "Verified external contact or handoff reference",
     destination: "Registered Stripe test account acct_…",
     service: "Match the service on the booking",
     radius_km: "Maximum travel radius in km",
@@ -165,9 +248,17 @@ function inputs() {
     agreement: "Approved external payment agreement reference",
   };
   const lists = {
-    operation: (state.operations || []).filter((x) => x.state === "blocked"),
+    hold: state.holds?.[member.value] ? [state.holds[member.value]] : [],
+    operation:
+      task.value === "resume"
+        ? (state.operations || []).filter((x) => x.state === "blocked")
+        : (state.review_queue || [])
+            .filter((x) => x.action === task.value)
+            .map((x) => ({ id: x.fields.operation, name: x.title })),
     lead: (state.leads || []).filter((x) => x.state === "Invited"),
-    emergency: state.emergencies || [],
+    emergency: (state.emergencies || []).filter(
+      (e) => e.member === member.value,
+    ),
     availability: state.providers.flatMap((x) => x.availability || []),
     order_id: state.homes.flatMap((x) => x.orders || []),
     visit: (selected.visit_receipts || []).map((v) => ({
@@ -233,6 +324,27 @@ function inputs() {
       );
     wrap.append(b);
   }
+  const help = {
+    hold_transfers:
+      "Stops new approvals and unattempted caregiver transfers for this member. Check any in-flight transfers separately.",
+    lift_hold:
+      "Removing the hold leaves each transfer awaiting separate reapproval.",
+    restore_transfer:
+      "Confirm the held transfer and its authorized amount before returning it to the worker.",
+    offer_handoff: "You remain responsible until the named responder accepts.",
+    fallback_close:
+      "Verify help independently first. Closing cannot recall a dispatch already sent.",
+    review_exception:
+      "Log the partner investigation. This will not retry the operation or mark it successful.",
+    release_transfer:
+      "Check that the payment and destination belong to the selected visit. Test transfers only.",
+    close_call:
+      "Confirm the actual handoff directly. A partner receipt alone does not establish arrival.",
+    resolve:
+      "Review the investigation and corrective action before closing the case.",
+  };
+  el("guard").hidden = !help[task.value];
+  el("guard").textContent = help[task.value] || "";
   el("submit").textContent = label(task.value);
 }
 async function sync(fields) {
@@ -260,11 +372,19 @@ async function sync(fields) {
       return;
     }
     const x = await res.json().catch(() => ({}));
+    if (res.status === 403) {
+      el("oversight").hidden = true;
+      el("records").replaceChildren();
+      el("inputs").replaceChildren();
+      state = undefined;
+      throw Error("Access denied. Refresh to reload your available actions.");
+    }
     if (!res.ok)
       throw Error(
         x.error || "Access or payment required. Check your assignment.",
       );
     state = x;
+    queue();
     el("out").hidden = x.role === "demo";
     el("back").hidden = x.role === "facility";
     el("role").textContent =
@@ -291,7 +411,7 @@ async function sync(fields) {
   } catch (e) {
     msg.textContent = e.message;
   } finally {
-    el("submit").disabled = false;
+    el("submit").disabled = !state;
   }
 }
 el("run").onsubmit = (e) => {

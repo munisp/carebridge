@@ -137,12 +137,27 @@ def run(tmp):
     call("checkout", invoice=bill)
     cycle()
     call("release_transfer", invoice=bill, visit=visit, destination="acct_test")
+    call("hold_transfers", reason="Verify the test account")
+    cycle()
+    hold = state["holds"][member]["id"]
+    operation = next(x["id"] for x in state["operations"] if x["state"] == "held")
+    assert len(state["journal"]) == 1
+    call("lift_hold", hold=hold, review="Test account verified")
+    cycle()
+    assert len(state["journal"]) == 1
+    call(
+        "restore_transfer",
+        operation=operation,
+        review="Test amount and destination verified",
+    )
     cycle()
     assert (
         data()["visit_receipts"][0]["settlement"].startswith("SIM-")
         and len(state["journal"]) == 2
     )
-    print("05  Checkout and transfer simulated, both journal entries reconciled")
+    print(
+        "05  Hold blocked transfer until reapproval. Both simulated journal entries reconciled"
+    )
     call("critical_visit", visit=visit, report="Simulated drill")
     cycle()
     key = state["emergencies"][0]["id"]

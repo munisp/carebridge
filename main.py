@@ -3,7 +3,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
-import ops, automation, logistics, telemetry
+import ops, automation, logistics, telemetry, oversight
 import portal, family, monitoring, care
 from flask import g
 import access, billing, agents, specialist, requests
@@ -44,6 +44,7 @@ with db() as q:
         q("SELECT pg_advisory_xact_lock(487701)")
     monitoring.init(q)
     logistics.init(q)
+    oversight.init(q)
     access.init(q)
     ops.init(q)
     billing.init(q)
@@ -228,9 +229,18 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         "Review existing billing contract before linking household"
                     )
                 who = care.role(roles, not issuer)
-                if not automation.authorized(kind, roles):
+                if not automation.authorized(kind, roles, bool(issuer)):
                     abort(403)
-                if kind in automation.forms:
+                if (
+                    who != "demo"
+                    and kind in care.forms
+                    and who not in care.forms[kind]["roles"]
+                ):
+                    abort(403)
+                subject = oversight.gate(q, tenant, s, kind, p, actor, who == "demo")
+                if kind in oversight.ACTIONS:
+                    subject = oversight.apply(q, tenant, s, kind, p, actor, who)
+                elif kind in automation.forms:
                     if issuer and kind == "reserve_slot":
                         member = automation.lookup(s["items"], p["id"])
                         if not billing.valid(
@@ -268,6 +278,36 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                                 for slot in v.get("carer", {}).get("slots", []):
                                     if slot["id"] == visit.get("slot_id"):
                                         slot["used"] = True
+                if (
+                    kind in automation.privileges
+                    or kind in oversight.ACTIONS
+                    or kind
+                    in (
+                        "sign_plan",
+                        "screen",
+                        "certify",
+                        "score",
+                        "incident",
+                        "critical_visit",
+                        "confirm_visit",
+                        "publish",
+                    )
+                ):
+                    oversight.record(
+                        q,
+                        tenant,
+                        s,
+                        kind,
+                        p,
+                        actor,
+                        subject,
+                        n + 1,
+                        (
+                            "demo"
+                            if who == "demo"
+                            else automation.privileges.get(kind, who)
+                        ),
+                    )
             elif action == "tick":
                 reconciled = billing.reconcile(q, s, tenant, today())
                 updated = automation.consume(q, tenant, s, today())
@@ -577,10 +617,17 @@ def desk():
         s, n = change(tenant, actor, *args, roles=roles)
         view = care.project(s, who, actor, today())
         view["forms"] = {
-            k: v for k, v in view["forms"].items() if automation.authorized(k, roles)
+            k: v
+            for k, v in view["forms"].items()
+            if automation.authorized(k, roles, bool(issuer))
         }
         with db() as q:
-            return jsonify(**automation.decorate(q, tenant, s, view), rev=n)
+            return jsonify(
+                **oversight.board(
+                    q, tenant, s, actor, automation.decorate(q, tenant, s, view)
+                ),
+                rev=n
+            )
     except requests.RequestException:
         return {"error": "Partner exchange unavailable"}, 502
     except (
