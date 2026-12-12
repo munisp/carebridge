@@ -45,12 +45,23 @@ with sync_playwright() as p:
 
                 act(
                     "confirm",
-                    datetime.datetime.now(datetime.timezone.utc).date().isoformat(),
+                    __import__("family").today().isoformat(),
                     "CONFIRM",
                 )
+                assert "Sample review" in page.locator(".family").inner_text()
+                act("progress", "Arrived")
+                assert "Arrived" in page.locator(".family").inner_text()
+                act("pulse", "Please call me")
+                assert "Please call me" in page.locator(".family").inner_text()
+                act("unshare", "Stop")
+                assert "Sharing is off" in page.locator(".family").inner_text()
                 act("complete", "R1")
                 act("refund", "REFUND1")
                 assert "Cancelled" in page.locator("#rows").inner_text()
+                page.click("#jobs")
+                page.wait_for_selector("text=Agent queue")
+                page.click("#plans")
+                page.wait_for_selector("text=payment processor disconnected")
                 print(d, "PASS", flush=True)
                 page.close()
             finally:

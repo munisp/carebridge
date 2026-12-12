@@ -1,0 +1,9 @@
+image: "registry.example.invalid/carebridge-africa:v0.2.0"
+runtimeSecret: carebridge-africa-runtime
+hostname: carebridge-africa.example.invalid
+tlsSecret: carebridge-africa-tls
+ingressClass: apisix
+minReplicas: 2
+maxReplicas: 8
+dapr: false
+scheduler: temporal

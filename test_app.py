@@ -2,7 +2,20 @@ import unittest, tempfile, os, datetime as dt
 
 folder = tempfile.TemporaryDirectory()
 os.environ["DB"] = folder.name + "/test.db"
-for k in ["DATABASE_URL", "MODE", "OIDC_ISSUER"]:
+for k in [
+    "MODEL_PROTOCOL",
+    "OPS_WEBHOOK",
+    "OPS_SIGNING_KEY",
+    "SAM_API_KEY",
+    "DATABASE_URL",
+    "MODE",
+    "OIDC_ISSUER",
+    "STRIPE_KEY",
+    "STRIPE_WEBHOOK",
+    "MODEL_URL",
+    "REQUIRE_PAYMENT",
+    "KAFKA",
+]:
     os.environ.pop(k, None)
 import main, domain as d
 from integrations import payment_intent

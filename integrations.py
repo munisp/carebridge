@@ -60,7 +60,11 @@ def publish():
     from confluent_kafka import Producer
 
     producer = Producer(
-        {"bootstrap.servers": os.environ["KAFKA"], "enable.idempotence": True}
+        {
+            "bootstrap.servers": os.environ["KAFKA"],
+            "enable.idempotence": True,
+            **json.loads(os.getenv("KAFKA_OPTIONS", "{}")),
+        }
     )
     with db() as q:
         events = q(
@@ -78,6 +82,7 @@ def publish():
                 + os.environ["DAPR_PORT"]
                 + "/v1.0/publish/bus/"
                 + slug
+                + "?metadata.rawPayload=true"
             )
             with urllib.request.urlopen(
                 urllib.request.Request(url, blob, {"Content-Type": "application/json"}),
@@ -96,7 +101,14 @@ def publish():
             req = urllib.request.Request(
                 os.environ["OPENSEARCH"] + "/" + slug + "/_doc/" + eid,
                 blob,
-                {"Content-Type": "application/json"},
+                {
+                    "Content-Type": "application/json",
+                    **(
+                        {"Authorization": os.environ["SEARCH_AUTH"]}
+                        if os.getenv("SEARCH_AUTH")
+                        else {}
+                    ),
+                },
                 method="PUT",
             )
             urllib.request.urlopen(req, timeout=5).close()

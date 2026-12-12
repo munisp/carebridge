@@ -1,7 +1,17 @@
 from common import *
+import family
 
 slug = "carebridge-africa"
-admin = ["verify", "settle", "complete", "refund", "consent"]
+admin = [
+    "vet",
+    "suspend",
+    "reassign",
+    "verify",
+    "settle",
+    "complete",
+    "refund",
+    "consent",
+]
 fees = {"Essential": 2900, "Standard": 5900, "Premium": 9900, "Executive": 19900}
 
 
@@ -22,6 +32,22 @@ def seed(t):
         apply(
             s, "verify", dict(id=s["providers"][-1]["id"], proof="Synthetic check"), t
         )
+        family.vet(
+            s,
+            "vet",
+            dict(
+                id=s["providers"][-1]["id"],
+                display="Demo caregiver " + str(i + 1),
+                job="Visit coordinator",
+                identity="TEST-ID",
+                screen="TEST-SCREEN",
+                refs="TEST-REFS",
+                credential="TEST-ROLE",
+                expires=str(t + dt.timedelta(days=180)),
+                attest="Passed",
+            ),
+            t,
+        )
         apply(
             s,
             "new",
@@ -39,6 +65,18 @@ def seed(t):
             apply(s, "settle", p, t)
         if not i:
             apply(s, "request", p, t)
+    family.act(
+        s,
+        "share",
+        dict(
+            id=s["items"][0]["id"],
+            sponsor="Sponsor 0",
+            allow="Allow",
+            until=str(t + dt.timedelta(days=14)),
+        ),
+        t,
+    )
+    family.act(s, "pulse", dict(id=s["items"][0]["id"], update="Checked in"), t)
     return s
 
 
@@ -76,6 +114,10 @@ def tick(s, t):
 
 def apply(s, a, p, t):
     tick(s, t)
+    if a in ["vet", "suspend"]:
+        return family.vet(s, a, p, t)
+    if a in ["share", "unshare", "progress", "pulse", "reassign"]:
+        return family.act(s, a, p, t)
     if a in ["new", "provider"]:
         x = dict(id=uid(), name=text(p, "name"), city=text(p, "city"))
         rows = s["items" if a == "new" else "providers"]
@@ -130,9 +172,7 @@ def apply(s, a, p, t):
             r.get("used", 0) < allowances[r["plan"]], "Period request allowance reached"
         )
         matches = [
-            v
-            for v in s["providers"]
-            if v["city"] == r["city"] and v["state"] == "Verified"
+            v for v in s["providers"] if v["city"] == r["city"] and family.active(v, t)
         ]
         require(matches, "No verified provider in this city. Escalate to operations.")
         v = min(
@@ -142,25 +182,38 @@ def apply(s, a, p, t):
             ),
         )
         r["used"] = r.get("used", 0) + 1
+        r.pop("slots", None)
         r["booking"] = dict(
-            provider=v["name"], service=text(p, "service"), requested=str(t)
+            carer=v["carer"]["id"],
+            provider=v["name"],
+            service=text(p, "service"),
+            requested=str(t),
         )
     elif a == "confirm" and state == "Active" and b and "date" not in b:
+        require(family.assigned(s, r, t), "Reassign a vetted caregiver first")
         day = date(p, "date")
+        require(
+            str(day) <= family.linked(s, r)["carer"]["expires"],
+            "Credentials expire before the visit",
+        )
         require(
             t <= day < dt.date.fromisoformat(r["renew"]),
             "Choose a date inside this paid period",
         )
+        family.log(r, "Appointment confirmed", "Provider")
         b.update(date=str(day), confirmation=text(p, "confirmation"))
     elif (
         a == "complete" and state == "Active" and b and b.get("date", "9999") <= str(t)
     ):
+        require(family.assigned(s, r, t), "Caregiver review required")
+        family.log(r, "Completion verified", "Coordinator")
         b.update(receipt=text(p, "receipt"))
         r["visits"].append(b)
         r["booking"] = None
     elif a == "cancel" and state != "Cancelled":
         r.update(state="Cancelled", booking=None, withdrawal=text(p, "reason"))
         r.pop("consent", None)
+        r.pop("sharing", None)
     else:
         raise ValueError("Check consent, payment, visit date and membership status")
 

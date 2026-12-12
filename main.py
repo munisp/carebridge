@@ -3,6 +3,10 @@ from pathlib import Path
 from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
+import ops
+import portal, family
+from flask import g
+import access, billing, agents, specialist, requests
 
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 3000000
@@ -36,6 +40,12 @@ def db():
 
 
 with db() as q:
+    if dsn:
+        q("SELECT pg_advisory_xact_lock(487701)")
+    access.init(q)
+    ops.init(q)
+    billing.init(q)
+    agents.init(q)
     q(
         "CREATE TABLE IF NOT EXISTS spaces (tenant TEXT PRIMARY KEY, rev INTEGER, body TEXT)"
     )
@@ -44,11 +54,20 @@ with db() as q:
     )
 
 
+@app.before_request
+def local_demo():
+    if not issuer and (
+        request.host.split(":")[0] not in ("localhost", "127.0.0.1")
+        or request.headers.get("Sec-Fetch-Site") == "cross-site"
+    ):
+        abort(403)
+
+
 def identity():
     if not issuer:
         return "sandbox", "operator", ["admin"]
     try:
-        token = request.headers["Authorization"].split("Bearer ")[1]
+        token = access.token(db)
         claims = jwt.decode(
             token,
             jwks.get_signing_key_from_jwt(token).key,
@@ -58,18 +77,73 @@ def identity():
             options={"require": ["exp", "sub", "tenant"]},
         )
         roles = claims["resource_access"][d.slug]["roles"]
-        if not claims["tenant"] or not set(roles) & {"admin", "operator", "reader"}:
+        if set(roles) & portal.external:
+            if set(roles) & {"admin", "operator", "reader"}:
+                abort(403)
+            g.assignment = claims["assignment"]
+            if not isinstance(g.assignment, str) or not g.assignment:
+                abort(403)
+        if (
+            not isinstance(claims["tenant"], str)
+            or not claims["tenant"]
+            or not set(roles) & ({"admin", "operator", "reader"} | portal.external)
+        ):
             abort(403)
         return claims["tenant"], claims["sub"], roles
     except Exception:
         abort(401)
 
 
+access.install(app, db, issuer)
+ops.install(app, identity, db)
+billing.install(app, db, identity, dsn)
+
+
+def staff():
+    info = identity()
+    if set(info[2]) & portal.external:
+        abort(403)
+    return info
+
+
+agents.install(app, db, staff)
+if os.getenv("MODE") == "deployed" and (
+    not os.getenv("STRIPE_KEY")
+    or not os.getenv("PUBLIC_URL", "").startswith("https://")
+):
+    raise RuntimeError("Deployed mode requires billing and public HTTPS origin")
+if os.getenv("MODE") == "deployed" or os.getenv("BILLING_MODE") == "live":
+    import preflight
+
+    errors = preflight.inspect(os.environ, billing.PLANS)
+    if errors:
+        raise RuntimeError(", ".join(errors))
+if os.getenv("STRIPE_KEY"):
+    live = os.getenv("BILLING_MODE") == "live"
+    if (
+        not issuer
+        or not os.getenv("STRIPE_WEBHOOK")
+        or not os.environ["STRIPE_KEY"].startswith("sk_live_" if live else "sk_test_")
+    ):
+        raise RuntimeError(
+            "Use authenticated deployment with matching processor environment"
+        )
+    for plan in billing.PLANS:
+        billing.price(plan)
+
+
+@app.get("/ready")
+def ready():
+    with db() as q:
+        q("SELECT 1")
+    return {"ok": True}
+
+
 def today():
-    return dt.datetime.now(dt.timezone.utc).date()
+    return family.today()
 
 
-def change(tenant, actor, action=None, p=None, rev=None, key=None):
+def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
     with db() as q:
         q(
             "INSERT INTO spaces VALUES (?,0,?) ON CONFLICT DO NOTHING",
@@ -82,15 +156,59 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None):
         ).fetchone()
         s = json.loads(raw)
         if action:
+            if set(roles) & portal.external:
+                portal.permit(s, roles, action, p)
             if key and key in s.get("keys", []):
                 return s, n
             if rev is not None and rev != n:
                 raise ValueError("Another update arrived. Refresh and retry.")
             if action == "tick":
-                if not d.tick(s, today()):
+                reconciled = billing.reconcile(q, s, tenant, today())
+                if not d.tick(s, today()) and not reconciled:
+                    agents.schedule(q, tenant, s, today())
                     return s, n
             else:
-                d.apply(s, action, p, today())
+                if action == "connector":
+                    specialist.merge(s, p, p["_external"], today())
+                else:
+                    if (
+                        issuer
+                        and d.slug == "carebridge-africa"
+                        and action in ("settle", "refund")
+                    ):
+                        abort(403)
+                    if (
+                        issuer
+                        and d.slug == "carebridge-africa"
+                        and action
+                        in (
+                            "request",
+                            "confirm",
+                            "complete",
+                            "progress",
+                            "share",
+                            "pulse",
+                        )
+                        and not billing.valid(q, tenant, p["id"])
+                    ):
+                        abort(app.response_class("Payment required", status=402))
+                    if issuer and action in ["approve", "review", "sign"]:
+                        row = next(
+                            (r for r in s["items"] if r["id"] == p.get("id")), {}
+                        )
+                        if actor in row.get("authors", []):
+                            abort(403)
+                    d.apply(s, action, p, today())
+                    if action == "cancel":
+                        q(
+                            "UPDATE contracts SET status='stop_requested',url=NULL WHERE tenant=? AND subject=? AND status!='cancelled'",
+                            (tenant, p["id"]),
+                        )
+                    if action in ["prepare", "evidence"]:
+                        row = next(r for r in s["items"] if r["id"] == p["id"])
+                        if actor not in row.setdefault("authors", []):
+                            row["authors"].append(actor)
+            agents.schedule(q, tenant, s, today())
             n += 1
             event = dict(
                 id=uuid.uuid4().hex,
@@ -104,6 +222,7 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None):
                 ),
                 rev=n,
             )
+            ops.notify(q, event)
             s["history"] = ([event] + s.get("history", []))[:100]
             s["keys"] = ([key] + s.get("keys", []))[:500]
             q(
@@ -133,29 +252,129 @@ def api():
             data = request.json
             if (
                 not isinstance(data, dict)
+                or not isinstance(data.get("action"), str)
                 or not isinstance(data.get("fields"), dict)
                 or not all(isinstance(v, str) for v in data["fields"].values())
             ):
                 abort(400)
-            if not set(roles) & {"operator", "admin"}:
+            if set(roles) & portal.external:
+                if data["action"] not in (
+                    "consent",
+                    "request",
+                    "confirm",
+                    "cancel",
+                    "share",
+                    "unshare",
+                    "pulse",
+                    "progress",
+                ):
+                    abort(403)
+            elif issuer and data["action"] in ("share", "pulse", "progress"):
                 abort(403)
-            if data["action"] in d.admin and "admin" not in roles:
+            elif not set(roles) & {"operator", "admin"}:
                 abort(403)
+            if (
+                data["action"] in d.admin
+                and "admin" not in roles
+                and "beneficiary" not in roles
+            ):
+                abort(403)
+            if (
+                not isinstance(data["action"], str)
+                or not data["action"]
+                or data["action"] == "tick"
+            ):
+                abort(400)
+            if (
+                os.getenv("REQUIRE_PAYMENT", "1" if issuer else "0") == "1"
+                and not billing.CARE
+            ):
+                with db() as q:
+                    if not billing.valid(q, tenant):
+                        abort(app.response_class("Payment required", status=402))
+            if data["action"] == "connector":
+                if "admin" not in roles:
+                    abort(403)
+                if d.slug != "govwiniq" and os.getenv("FHIR_TENANT") != tenant:
+                    abort(403)
+                try:
+                    data["fields"]["_external"] = specialist.fetch(data["fields"])
+                except (requests.RequestException, KeyError):
+                    return {
+                        "error": "Connector unavailable or incomplete configuration"
+                    }, 503
             args = [
                 data["action"],
                 data["fields"],
                 int(data["rev"]),
                 request.headers["Idempotency-Key"],
             ]
-        s, n = change(tenant, actor, *args)
+        s, n = change(tenant, actor, *args, roles=roles)
+        if set(roles) & portal.external:
+            return jsonify(**portal.view(s, roles), rev=n, history=[], demo=False)
         return jsonify(
-            **d.view(s, today()), rev=n, history=s.get("history", []), demo=not issuer
+            **display(s), rev=n, history=s.get("history", []), demo=not issuer
         )
     except (KeyError, IndexError, TypeError, ValueError, OverflowError) as e:
         return (
             jsonify(error=str(e) if isinstance(e, ValueError) else "Invalid request"),
             422,
         )
+
+
+def display(s):
+    out = d.view(s, today())
+    if billing.CARE:
+        for row in out["rows"]:
+            if issuer:
+                row["actions"] = [
+                    a for a in row["actions"] if a not in ("settle", "refund")
+                ]
+            member = next((r for r in s["items"] if r["id"] == row["id"]), None)
+            if member:
+                if member.get("booking") and not family.assigned(s, member, today()):
+                    row["detail"] += "\nCaregiver clearance required. Visit on hold."
+                    row["urgent"] = True
+                    row["actions"].append("reassign")
+                if not issuer and member["state"] == "Active":
+                    row["actions"] += [
+                        "pulse",
+                        (
+                            "unshare"
+                            if family.project(s, member, today())["shared"]
+                            else "share"
+                        ),
+                    ]
+                    if member.get("booking"):
+                        row["actions"].append("progress")
+                    row["family"] = family.project(s, member, today())
+                if member.get("feed"):
+                    row["detail"] += "\nLatest update • " + member["feed"][-1]["label"]
+            else:
+                v = next(v for v in s["providers"] if v["id"] == row["id"])
+                if v["state"] == "Verified":
+                    row["actions"].append("vet")
+                    if v.get("carer", {}).get("approved"):
+                        row["actions"].append("suspend")
+                    row["detail"] += "\n" + (
+                        "Caregiver vetted"
+                        if family.active(v, today())
+                        else "Caregiver not cleared"
+                    )
+                    if v.get("carer"):
+                        row["detail"] += (
+                            " • "
+                            + v["carer"]["name"]
+                            + " • "
+                            + v["carer"]["id"]
+                            + " • review expires "
+                            + v["carer"]["expires"]
+                        )
+            if member and member.get("booking") and member.get("slots"):
+                row["detail"] += "\nAvailable (verify before booking)\n" + "\n".join(
+                    member["slots"]
+                )
+    return out
 
 
 @app.get("/health")
@@ -174,6 +393,9 @@ def sweep():
         tenants = q("SELECT tenant FROM spaces").fetchall()
     for (tenant,) in tenants:
         change(tenant, "scheduler", "tick", {})
+    agents.work(db, 5)
+    ops.drain(db)
+    billing.stop_renewals(db)
 
 
 if __name__ == "__main__":
@@ -181,6 +403,10 @@ if __name__ == "__main__":
 
     if "sweep" in sys.argv:
         sweep()
+        if os.getenv("KAFKA"):
+            from integrations import publish
+
+            publish()
     else:
 
         def loop():
