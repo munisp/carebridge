@@ -1,0 +1,52 @@
+{
+  "gateway_and_identity": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "screening_and_provider_contracts": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "clinical_signoff": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "emergency_and_offline_drill": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "privacy_and_security": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "funds_and_reconciliation": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "devices_and_mobile": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "ehr_acceptance": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "backup_restore_and_failover": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  },
+  "capacity_and_monitoring": {
+    "owner": "",
+    "reference": "",
+    "valid_until": ""
+  }
+}

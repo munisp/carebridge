@@ -1,7 +1,7 @@
 {{- $name := .Chart.Name }}
 {{- if not (has .Values.scheduler (list "temporal" "cron")) }}{{ fail "choose temporal or cron" }}{{ end }}
-{{- range $role := list "api" "worker" "alerts" "responder" "partners" }}
-{{- if or (ne $role "worker") (eq $.Values.scheduler "temporal") }}
+{{- range $role := list "api" "worker" "alerts" "responder" "partners" "outbox" }}
+{{- if and (or (ne $role "worker") (eq $.Values.scheduler "temporal")) (or (ne $role "outbox") $.Values.outbox $.Values.dapr) }}
 ---
 apiVersion: apps/v1
 kind: Deployment
@@ -18,7 +18,7 @@ spec:
     metadata:
       labels: {app: {{ $name }}, role: {{ $role }}}
       annotations:
-        dapr.io/enabled: {{ $.Values.dapr | quote }}
+        dapr.io/enabled: {{ and $.Values.dapr (eq $role "outbox") | quote }}
         dapr.io/app-id: {{ $name }}-{{ $role }}
         {{- if eq $role "api" }}
         dapr.io/app-port: "8080"
@@ -49,6 +49,8 @@ spec:
           env:
             - {name: MODE, value: "deployed"}
             - {name: PARTNER_WORKER, value: "dedicated"}
+            - {name: SCHEDULER, value: {{ $.Values.scheduler | quote }}}
+            - {name: OUTBOX_MODE, value: {{ ternary "dedicated" "cycle" (or $.Values.outbox $.Values.dapr) | quote }}}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             {{- if $.Values.dapr }}
             - {name: DAPR_PORT, value: "3500"}
@@ -58,7 +60,7 @@ spec:
             limits: {cpu: "2", memory: 1536Mi}
           volumeMounts:
             - {name: scratch, mountPath: /tmp}
-            {{- if and (ne $role "alerts") (ne $role "responder") $.Values.smartKeySecret }}
+            {{- if and (or (eq $role "api") (eq $role "partners")) $.Values.smartKeySecret }}
             - {name: smart, mountPath: /run/smart, readOnly: true}
             {{- end }}
           {{- if eq $role "api" }}
@@ -70,6 +72,8 @@ spec:
             httpGet: {path: /health, port: http}
             initialDelaySeconds: 25
             timeoutSeconds: 4
+          {{- else if eq $role "outbox" }}
+          command: ["python","integrations.py","serve"]
           {{- else if eq $role "partners" }}
           command: ["python","partners.py"]
           {{- else if eq $role "responder" }}
@@ -81,7 +85,7 @@ spec:
           {{- end }}
       volumes:
         - {name: scratch, emptyDir: {sizeLimit: 256Mi}}
-        {{- if and (ne $role "alerts") (ne $role "responder") $.Values.smartKeySecret }}
+        {{- if and (or (eq $role "api") (eq $role "partners")) $.Values.smartKeySecret }}
         - {name: smart, secret: {secretName: {{ $.Values.smartKeySecret | quote }}}}
         {{- end }}
 {{- end }}
@@ -93,6 +97,7 @@ metadata: {name: {{ $name }}}
 spec:
   selector: {app: {{ $name }}, role: api}
   ports: [{name: http, port: 80, targetPort: http}]
+{{ if not .Values.apisixRoute }}
 ---
 apiVersion: networking.k8s.io/v1
 kind: Ingress
@@ -110,6 +115,7 @@ spec:
             pathType: Prefix
             backend:
               service: {name: {{ $name }}, port: {number: 80}}
+{{ end }}
 ---
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -164,7 +170,14 @@ spec:
             - name: cycle
               image: {{ .Values.image | quote }}
               command: ["python","main.py","sweep"]
-              env: [{name: MODE, value: deployed},{name: PARTNER_WORKER, value: dedicated}]
+              env:
+                - {name: MODE, value: deployed}
+                - {name: PARTNER_WORKER, value: dedicated}
+                - {name: SCHEDULER, value: cron}
+                - {name: OUTBOX_MODE, value: {{ ternary "dedicated" "cycle" (or .Values.outbox .Values.dapr) | quote }}}
+                {{- if .Values.dapr }}
+                - {name: DAPR_PORT, value: "3500"}
+                {{- end }}
               envFrom: [{secretRef: {name: {{ .Values.runtimeSecret }}}}]
               securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
               resources:

@@ -20,6 +20,8 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as p:
         page.set_default_timeout(4500)
         page.goto("http://127.0.0.1:" + str(server.server_port) + "/")
         page.click("a[href='/desk.html']")
+        page.click("#connections summary")
+        page.locator("#services", has_text="No outbound integration enabled").wait_for()
         page.select_option("#task", "note")
         page.select_option("select[name=category]", "Referral")
         page.fill("textarea[name=note]", "Synthetic referral " + str(width))

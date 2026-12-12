@@ -14,13 +14,12 @@ kube get secret "$name-runtime" "$name-tls" -o name >/dev/null
 kube get ingressclass apisix >/dev/null
 tmp=$(mktemp)
 trap 'rm -f "$tmp"' EXIT
-helm lint chart
-helm template "$name" chart --set-string image="$IMAGE" --set-string hostname="$HOST" >"$tmp"
+values=${VALUES:-chart/values.yaml}
+helm lint chart -f "$values"
+helm template "$name" chart --namespace "$name" -f "$values" --set-string image="$IMAGE" --set-string hostname="$HOST" >"$tmp"
 kube apply --dry-run=server -f "$tmp"
 if [ "${1:-validate}" = deploy ]; then
- helm upgrade --install "$name" chart --namespace "$name" --kube-context "$CONTEXT" --atomic --wait --timeout 12m --set-string image="$IMAGE" --set-string hostname="$HOST"
- kube rollout status deployment/"$name-api" --timeout=2m
- kube rollout status deployment/"$name-worker" --timeout=2m
- kube rollout status deployment/"$name-alerts" --timeout=2m
+ helm upgrade --install "$name" chart -f "$values" --namespace "$name" --kube-context "$CONTEXT" --atomic --wait --timeout 12m --set-string image="$IMAGE" --set-string hostname="$HOST"
+ for resource in $(kube get deployment -l app="$name" -o name); do kube rollout status "$resource" --timeout=2m; done
  curl --fail --max-time 10 "https://$HOST/ready"
 fi

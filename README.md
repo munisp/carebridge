@@ -1,6 +1,8 @@
 # CareBridge Africa
 
-**Version 0.6.0 • supervised automation pilot**
+**Version 0.7.0 • supervised automation pilot**
+
+Read the [production readiness assessment](docs/PRODUCTION.md) first. It supersedes earlier infrastructure and integration guidance. The current build is for synthetic staging only.
 
 Read the [supervisor guide](docs/OVERSIGHT.md) for the review queue, decision log, new permissions, responder handoffs and financial holds. It supersedes earlier instructions for those workflows.
 

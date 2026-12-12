@@ -18,9 +18,12 @@ def run():
 
 
 if __name__ == "__main__":
+    from integrations import beat
+
     while True:
         try:
             run()
+            beat(db, "partners")
         except Exception:
             logging.exception("Partner queue unavailable")
         time.sleep(3)

@@ -1,6 +1,6 @@
 """Offline configuration checks. Values are never printed."""
 
-import os
+import os, json, shutil
 
 
 def inspect(env, plans):
@@ -51,6 +51,46 @@ def inspect(env, plans):
         errors.append("FHIR tenant, credential and HTTPS required")
     if len(set(env.get("PRICE_" + x.upper()) for x in plans)) != len(plans):
         errors.append("Each tier needs a distinct price")
+    if env.get("SCHEDULER") == "temporal" and not env.get("TEMPORAL"):
+        errors.append("TEMPORAL missing")
+    if env.get("OUTBOX_MODE") == "dedicated" and not any(
+        env.get(k)
+        for k in (
+            "TB_ADDRESSES",
+            "REDIS_URL",
+            "OPENSEARCH",
+            "KAFKA",
+            "DAPR_PORT",
+            "FLUVIO",
+        )
+    ):
+        errors.append("Dedicated outbox requires at least one destination")
+    if env.get("TB_ADDRESSES"):
+        for key, upper in (("TB_CLUSTER_ID", 2**128 - 1), ("TB_LEDGER", 2**32)):
+            try:
+                if not 0 < int(env.get(key, "")) < upper:
+                    raise ValueError()
+            except ValueError:
+                errors.append(key + " requires a positive identifier")
+    if env.get("FLUVIO") and not shutil.which("fluvio"):
+        errors.append("Fluvio CLI not installed")
+    if env.get("OPENSEARCH") and not env["OPENSEARCH"].startswith("https://"):
+        errors.append("OpenSearch needs HTTPS")
+    if env.get("REDIS_URL") and not env["REDIS_URL"].startswith("rediss://"):
+        errors.append("Redis needs TLS")
+    if env.get("KAFKA") and not env.get("DAPR_PORT"):
+        try:
+            opts = json.loads(env.get("KAFKA_OPTIONS") or "{}")
+            if not isinstance(opts, dict) or opts.get(
+                "security.protocol", ""
+            ).upper() not in ("SSL", "SASL_SSL"):
+                errors.append("Kafka needs TLS")
+        except (ValueError, AttributeError):
+            errors.append("Invalid Kafka options")
+    if env.get("PARTNER_URL") and (
+        not env["PARTNER_URL"].startswith("https://") or not env.get("PARTNER_KEY")
+    ):
+        errors.append("Partner HTTPS and credential required")
     return errors
 
 

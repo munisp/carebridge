@@ -1,4 +1,4 @@
-image: "registry.example.invalid/carebridge-africa:v0.6.0"
+image: "registry.example.invalid/carebridge-africa:v0.7.0"
 runtimeSecret: carebridge-africa-runtime
 hostname: carebridge-africa.example.invalid
 tlsSecret: carebridge-africa-tls
@@ -8,3 +8,6 @@ maxReplicas: 8
 dapr: false
 scheduler: temporal
 smartKeySecret: ""
+outbox: false
+apisixRoute: false
+daprKafkaSecret: carebridge-kafka

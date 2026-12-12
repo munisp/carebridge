@@ -3,6 +3,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
+import integrations
 import ops, automation, logistics, telemetry, oversight
 import portal, family, monitoring, care
 from flask import g
@@ -55,6 +56,8 @@ with db() as q:
     q(
         "CREATE TABLE IF NOT EXISTS events (id TEXT PRIMARY KEY, tenant TEXT, rev INTEGER, body TEXT, sent INTEGER DEFAULT 0)"
     )
+
+    integrations.init(q)
 
 
 @app.before_request
@@ -438,6 +441,7 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                 "INSERT INTO events(id,tenant,rev,body) VALUES(?,?,?,?)",
                 (event["id"], tenant, n, json.dumps(event)),
             )
+            integrations.stage(q, tenant, event["id"], n)
         return s, n
 
 
@@ -657,6 +661,37 @@ def response_board():
         return jsonify(cases=logistics.open_cases(q, tenant))
 
 
+@app.get("/integration-status")
+def integration_status():
+    tenant, actor, roles = identity()
+    if "admin" not in roles:
+        abort(403)
+    with db() as q:
+        return jsonify(
+            **integrations.status(q, tenant),
+            can_retry=bool(issuer and "operations_reviewer" in roles)
+        )
+
+
+@app.post("/integration-retry")
+def integration_retry():
+    tenant, actor, roles = identity()
+    if not issuer or not {"admin", "operations_reviewer"} <= set(roles):
+        abort(403)
+    p = request.get_json()
+    if not isinstance(p, dict) or not all(
+        isinstance(p.get(k), str) and p[k].strip() and len(p[k]) <= 150
+        for k in ("destination", "source", "ticket")
+    ):
+        abort(400)
+    with db() as q:
+        if not integrations.retry(
+            q, tenant, p["destination"], p["source"], actor, p["ticket"]
+        ):
+            abort(409)
+    return {"queued": True}
+
+
 @app.get("/health")
 def health():
     return {"name": d.slug, "ready": True}
@@ -692,10 +727,9 @@ if __name__ == "__main__":
 
     if "sweep" in sys.argv:
         sweep()
-        if os.getenv("KAFKA"):
-            from integrations import publish
-
-            publish()
+        integrations.beat(db, "cron")
+        if integrations.targets() and os.getenv("OUTBOX_MODE") != "dedicated":
+            integrations.publish()
     else:
 
         def loop():

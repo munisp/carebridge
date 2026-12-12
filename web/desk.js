@@ -384,6 +384,8 @@ async function sync(fields) {
         x.error || "Access or payment required. Check your assignment.",
       );
     state = x;
+    el("connections").hidden=!["admin","demo"].includes(x.role);
+    if(el("connections").open)loadStatus()
     queue();
     el("out").hidden = x.role === "demo";
     el("back").hidden = x.role === "facility";
@@ -457,3 +459,39 @@ setInterval(async () => {
       "Response board offline. Use your local escalation procedure.";
   }
 }, 10000);
+
+async function loadStatus(){
+ const out=el("services")
+ out.replaceChildren(node("p","Checking delivery status…"))
+ try{
+ const res=await fetch("/integration-status",{cache:"no-store"})
+ if(!res.ok)throw Error()
+ const data=await res.json()
+ out.replaceChildren(node("p",data.enabled.length?"Enabled destinations • "+data.enabled.join(", "):"No outbound integration enabled."))
+ for(const w of data.warnings)out.append(node("strong",w),node("br"))
+ for(const [k,v] of Object.entries(data.heartbeats))out.append(node("p",label(k)+" · last cycle "+new Date(v*1000).toLocaleString()))
+ for(const row of data.delivery)out.append(node("p",row.destination+" · "+row.state+" · "+row.count+" · "+new Date(row.latest_update*1000).toLocaleString()))
+ out.append(node("p","Journal entries without a TigerBeetle delivery record · "+data.untracked_journals))
+ for(const row of data.exceptions){
+  const wrapper=node("div")
+  wrapper.append(node("p",row.destination+" · "+row.error+" · "+row.source))
+  if(data.can_retry){
+   const ticket=node("input"),b=node("button","Retry this delivery")
+   ticket.placeholder="Incident ticket reference"
+   ticket.setAttribute("aria-label","Incident ticket reference")
+   b.onclick=async()=>{
+    if(!ticket.value.trim()){ticket.focus();return}
+    b.disabled=true
+    try{
+     const result=await fetch("/integration-retry",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({destination:row.destination,source:row.source,ticket:ticket.value})})
+     if(!result.ok)throw Error()
+     await loadStatus()
+    }catch{wrapper.append(node("p","Retry not confirmed. Refresh before acting."))}
+   }
+   wrapper.append(ticket,b)
+  }
+  out.append(wrapper)
+ }
+ }catch{out.replaceChildren(node("p","Status unavailable. Check your access and service health."))}
+}
+el("connections").ontoggle=()=>{if(el("connections").open)loadStatus()}

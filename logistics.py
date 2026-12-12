@@ -86,6 +86,10 @@ def post(q, t, m, oid, debit, credit, amount, ref):
         (oid, t, m, debit, credit, amount, ref),
     )
 
+    import integrations
+
+    integrations.stage(q, t, oid, 0, True)
+
 
 def finance(q, t):
     return [

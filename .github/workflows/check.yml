@@ -16,6 +16,10 @@ jobs:
       - run: pip install -r requirements.txt -r optional.txt
       - run: make build test lake
       - run: python pilot.py
+      - run: python broker_check.py
+      - uses: azure/setup-helm@v4
+        with: {version: v3.17.3}
+      - run: helm lint chart && helm lint chart -f deploy/staging.yaml
       - run: pip install playwright && python -m playwright install --with-deps chromium
       - run: python desk_browser_check.py && python family_browser_check.py
       - run: python live_browser_check.py

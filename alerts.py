@@ -235,6 +235,7 @@ def install(app, db):
 
 
 if __name__ == "__main__":
+    from integrations import beat
     from main import db, dsn
 
     last = 0
@@ -243,6 +244,7 @@ if __name__ == "__main__":
             run(db, dsn)
             if time.monotonic() - last > 15:
                 cleanup(db, dsn)
+                beat(db, "alerts")
                 last = time.monotonic()
         except Exception:
             logging.error("Family delivery loop unavailable")

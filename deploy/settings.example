@@ -61,3 +61,12 @@ PARTNER_URL=
 PARTNER_KEY=
 DEVICE_GATEWAYS={}
 TEST_BENEFICIARIES={}
+# Direct Kafka must use SSL or SASL_SSL. Dapr bus replaces direct Kafka if enabled in Helm.
+# Configure these together for a dedicated TigerBeetle USD ledger.
+TB_ADDRESSES=
+TB_CLUSTER_ID=
+TB_LEDGER=
+TB_CREATE_ACCOUNTS=no
+TB_BACKFILL=no
+# Optional adapter, requires an image with a configured Fluvio CLI
+FLUVIO=

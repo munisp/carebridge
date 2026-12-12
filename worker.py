@@ -1,15 +1,18 @@
 import asyncio, os, datetime, sys
 from temporalio import activity, workflow
 from temporalio.client import Client
+from temporalio.exceptions import ActivityError, CancelledError
 from temporalio.worker import Worker
 
 
 @activity.defn
 async def cycle() -> None:
-    from main import sweep
+    from main import sweep, db
+    import integrations
 
     await asyncio.to_thread(sweep)
-    if os.getenv("KAFKA"):
+    await asyncio.to_thread(integrations.beat, db, "temporal")
+    if integrations.targets() and os.getenv("OUTBOX_MODE") != "dedicated":
         from integrations import publish
 
         await asyncio.to_thread(publish)
@@ -20,11 +23,18 @@ class Operations:
     @workflow.run
     async def run(self) -> None:
         for _ in range(100):
-            await workflow.execute_activity(
-                cycle,
-                start_to_close_timeout=datetime.timedelta(minutes=8),
-                schedule_to_close_timeout=datetime.timedelta(minutes=20),
-            )
+            try:
+                await workflow.execute_activity(
+                    cycle,
+                    start_to_close_timeout=datetime.timedelta(minutes=8),
+                    schedule_to_close_timeout=datetime.timedelta(minutes=20),
+                )
+            except ActivityError as exc:
+                if isinstance(exc.cause, CancelledError):
+                    raise
+                workflow.logger.error(
+                    "Operations cycle exhausted retries. Next cycle scheduled."
+                )
             await workflow.sleep(300)
         workflow.continue_as_new()
 
