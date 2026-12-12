@@ -1,6 +1,8 @@
 # CareBridge Africa
 
-**Version 0.3.0 • staging candidate**
+**Version 0.4.0 • synthetic pilot**
+
+Start with [Care desk and mobile pilot](docs/CARE-DESK.md). Run python main.py and open http://127.0.0.1:8113/desk.html after installing requirements. This guide supersedes earlier pricing and workflow notes.
 
 ## Live connections
 
@@ -8,9 +10,9 @@ Start with [the live demo and deployment guide](docs/LIVE.md). After installing 
 
 ## Family and network pilot
 
-Read FAMILY.md and preview the synthetic dashboard in Family-Preview.png. Select Billing for a family with recorded consent. Use 30-day test prices of $29, $59, $99 and $199. The membership pays for coordination. Care bills are separate. Full processor cancellation disables coordination. Beneficiary withdrawal stops local access and queues cancellation at period end for subscriptions with a known ID. Review outstanding checkout sessions manually and reconcile provider commitments and exceptions. A pause or reactivation requires operator review.
+Read FAMILY.md and preview the synthetic dashboard in Family-Preview.png. Select Billing for a family with recorded consent. Use the tier table in CARE-DESK.md. The membership pays for coordination. Care bills are separate. Full processor cancellation disables coordination. Beneficiary withdrawal stops local access and queues cancellation at period end for subscriptions with a known ID. Review outstanding checkout sessions manually and reconcile provider commitments and exceptions. A pause or reactivation requires operator review.
 
-Configure FHIR_URL, FHIR_TENANT and FHIR_TOKEN to look up free slots for a staff-entered provider schedule. Verify that it belongs to the assigned provider and reconfirm the slot before recording a visit. The server does not write a FHIR appointment. No real background-check vendor or provider is connected. Before live use validate consent language, caregiver evidence, private data processing, medical escalation and cross-border operating scope with qualified advisers.
+Configure FHIR_URL, FHIR_TENANT and FHIR_TOKEN to look up free slots for a staff-entered provider schedule. Verify that it belongs to the assigned provider and reconfirm the slot before recording a visit. The slot lookup does not book a FHIR appointment. Conditional export is separate. No real background-check vendor or provider is connected. Before live use validate consent language, caregiver evidence, private data processing, medical escalation and cross-border operating scope with qualified advisers.
 
 Start with [the release and verification guide](docs/OPERATIONS.md). The desktop walkthrough uses synthetic records, a local database and simulated permissions. The deployed configuration requires a separate identity realm, service credentials, payment environment and Kubernetes target. The source and Git bundle contain no configured remote.
 

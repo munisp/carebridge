@@ -154,7 +154,7 @@ class Services(unittest.TestCase):
             count = q(
                 "SELECT count(*) FROM jobs WHERE tenant=?", (self.tenant,)
             ).fetchone()[0]
-            self.assertEqual(count, len(self.state["items"]))
+            self.assertEqual(count, len(self.state["items"]) + 1)  # Premium nurse review
         agents.work(main.db, 100)
         with main.db() as q:
             self.assertEqual(

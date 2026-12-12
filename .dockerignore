@@ -7,3 +7,5 @@ gateway
 .env*
 *.pem
 .DS_Store
+mobile/
+.git/

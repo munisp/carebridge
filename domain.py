@@ -12,7 +12,19 @@ admin = [
     "refund",
     "consent",
 ]
-fees = {"Essential": 2900, "Standard": 5900, "Premium": 9900, "Executive": 19900}
+fees = {
+    "Essential": 2900,
+    "Standard": 5900,
+    "Premium": 9900,
+    "Executive": 19900,
+    "Gold": 19900,
+    "Platinum": 39900,
+    "Concierge": 79900,
+    "PremiumQuarterly": 28500,
+    "PremiumHalfYear": 55000,
+    "PremiumAnnual": 99900,
+}
+terms = {"PremiumQuarterly": 90, "PremiumHalfYear": 180, "PremiumAnnual": 365}
 
 
 def blank():
@@ -80,7 +92,18 @@ def seed(t):
     return s
 
 
-allowances = {"Essential": 1, "Standard": 2, "Premium": 4, "Executive": 8}
+allowances = {
+    "Essential": 1,
+    "Standard": 2,
+    "Premium": 4,
+    "Executive": 8,
+    "Gold": 8,
+    "Platinum": 16,
+    "Concierge": 32,
+    "PremiumQuarterly": 12,
+    "PremiumHalfYear": 24,
+    "PremiumAnnual": 48,
+}
 
 
 def prompt(r, t):
@@ -104,7 +127,8 @@ def tick(s, t):
         if r["state"] == "Active" and r["renew"] <= str(t):
             if r["booking"]:
                 r.setdefault("exceptions", []).append(
-                    "Reconcile expired booking " + str(r["booking"])
+                    "Reconcile expired booking "
+                    + r["booking"].get("date", "unscheduled")
                 )
             r["state"] = "Renewal due"
             r["booking"] = None
@@ -153,7 +177,12 @@ def apply(s, a, p, t):
         s["ledger"].append(
             dict(id=r["id"], ref=ref, amount=fees[r["plan"]], day=str(t))
         )
-        r.update(state="Active", used=0, renew=str(t + dt.timedelta(days=30)), last=ref)
+        r.update(
+            state="Active",
+            used=0,
+            renew=str(t + dt.timedelta(days=terms.get(r["plan"], 30))),
+            last=ref,
+        )
     elif a == "refund" and r.get("last"):
         ref = text(p, "ref")
         require(not any(i["ref"] == ref for i in s["ledger"]), "Duplicate reference")
@@ -214,6 +243,7 @@ def apply(s, a, p, t):
         r.update(state="Cancelled", booking=None, withdrawal=text(p, "reason"))
         r.pop("consent", None)
         r.pop("sharing", None)
+        r.get("care", {}).pop("grants", None)
     else:
         raise ValueError("Check consent, payment, visit date and membership status")
 
@@ -258,7 +288,7 @@ def view(s, t):
                 id=r["id"],
                 title=r["name"],
                 subtitle=r["sponsor"] + " · " + r["city"],
-                value=money(fees[r["plan"]]),
+                value="Included" if r.get("parent") else money(fees[r["plan"]]),
                 meta=r["plan"],
                 status=status,
                 actions=actions,
@@ -269,7 +299,7 @@ def view(s, t):
                 + f"\nRequests used {r.get('used',0)}/{allowances[r['plan']]}"
                 + "\n".join(r.get("exceptions", []))
                 + "\nPeriod ends "
-                + (r["renew"] or "after activation + 30 days")
+                + (r["renew"] or "after activation")
                 + " · Coordination only. No clinical advice or insurance.",
                 report=report,
             )
@@ -288,13 +318,28 @@ def view(s, t):
                 report="Provider • " + v["name"],
             )
         )
-    values = [fees[r["plan"]] for r in active]
+    values = [fees[r["plan"]] for r in active if not r.get("parent")]
     return dict(
         metrics=[
             ["Active families", len(active)],
-            ["30-day fees", money(engine(values, sum(values)))],
+            ["Term fees", money(engine(values, sum(values)))],
             ["Open visits", sum(bool(r["booking"]) for r in active)],
             ["Net posted", money(sum(i["amount"] for i in s["ledger"]))],
         ],
         rows=rows,
     )
+
+
+def sync_household(s):
+    for r in s["items"]:
+        if not r.get("parent") or r["state"] == "Cancelled":
+            continue
+        primary = find(s["items"], dict(id=r["parent"]))
+        if primary["state"] != "Active":
+            r.update(state="Renewal due", booking=None)
+            r.pop("sharing", None)
+            r.get("care", {}).pop("grants", None)
+            if primary["state"] == "Cancelled":
+                r.pop("parent")
+        elif r["renew"] != primary["renew"] or r["state"] != "Active":
+            r.update(renew=primary["renew"], state="Active", used=0)

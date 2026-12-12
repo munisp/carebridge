@@ -44,11 +44,13 @@ def install(app, db, issuer):
 
     @app.get("/login")
     def login():
+        session["desk"] = request.args.get("desk") == "1"
         return oidc.authorize_redirect(origin + "/callback")
 
     @app.get("/callback")
     def callback():
         t = oidc.authorize_access_token()
+        desk = session.get("desk")
         session.clear()
         session["sid"] = uuid.uuid4().hex
         with db() as q:
@@ -61,7 +63,7 @@ def install(app, db, issuer):
                     int(time.time()) + min(3600, t["expires_in"]),
                 ),
             )
-        return redirect("/")
+        return redirect("/desk.html" if desk else "/")
 
     @app.post("/logout")
     def logout():

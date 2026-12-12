@@ -22,6 +22,7 @@ def active(v, t):
         v["state"] == "Verified"
         and c.get("approved")
         and c["expires"] >= str(t)
+        and c.get("valid_until", "9999") >= str(t)
         and all(c.get("evidence", {}).get(k) for k in CHECKS)
     )
 
@@ -80,6 +81,7 @@ def log(r, label, source):
 def act(s, a, p, t):
     r = find(s["items"], p)
     if a == "unshare":
+        r.get("care", {}).pop("grants", None)
         r.pop("sharing", None)
         return
     require(
@@ -109,6 +111,7 @@ def act(s, a, p, t):
     elif a == "reassign":
         v = linked(s, r)
         require(v and active(v, t) and not assigned(s, r, t))
+        r["booking"].pop("evv", None)
         r["booking"]["carer"] = v["carer"]["id"]
         r["booking"].pop("progress", None)
         log(r, "New caregiver assigned", "Coordinator")

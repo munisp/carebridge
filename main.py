@@ -4,7 +4,7 @@ from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
 import ops
-import portal, family, monitoring
+import portal, family, monitoring, care
 from flask import g
 import access, billing, agents, specialist, requests
 
@@ -83,6 +83,13 @@ def identity():
             else None
         )
         roles = claims["resource_access"][d.slug]["roles"]
+        if "facility" in roles:
+            if request.path != "/desk" or set(roles) != {"facility"}:
+                abort(403)
+            g.assignment = claims["assignment"]
+            if not isinstance(g.assignment, str) or not g.assignment:
+                abort(403)
+            return claims["tenant"], claims["sub"], roles
         if set(roles) & portal.external:
             if set(roles) & {"admin", "operator", "reader"}:
                 abort(403)
@@ -163,13 +170,64 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
         ).fetchone()
         s = json.loads(raw)
         if action:
-            if set(roles) & portal.external:
+            if not action.startswith("desk.") and set(roles) & portal.external:
                 portal.permit(s, roles, action, p)
             if key and key in s.get("keys", []):
                 return s, n
             if rev is not None and rev != n:
                 raise ValueError("Another update arrived. Refresh and retry.")
-            if action == "tick":
+            if action.startswith("desk."):
+                kind = action[5:]
+                if not issuer and kind in (
+                    "import",
+                    "export",
+                    "composition",
+                    "verify_payment",
+                ):
+                    raise ValueError(
+                        "Use an authenticated partner sandbox for remote requests"
+                    )
+                if (
+                    issuer
+                    and kind
+                    in (
+                        "cover",
+                        "arrive",
+                        "finish",
+                        "admit",
+                        "plan",
+                        "export",
+                        "import",
+                        "document",
+                    )
+                    and not billing.valid(
+                        q,
+                        tenant,
+                        next(
+                            (
+                                x.get("parent", x["id"])
+                                for x in s["items"]
+                                if x["id"] == p["id"]
+                            ),
+                            p["id"],
+                        ),
+                    )
+                ):
+                    abort(402)
+                if (
+                    kind == "cover"
+                    and q(
+                        "SELECT 1 FROM contracts WHERE tenant=? AND subject=?",
+                        (tenant, p["dependent"]),
+                    ).fetchone()
+                ):
+                    raise ValueError(
+                        "Review existing billing contract before linking household"
+                    )
+                care.apply(
+                    s, kind, p, today(), tenant, actor, care.role(roles, not issuer)
+                )
+            elif action == "tick":
                 reconciled = billing.reconcile(q, s, tenant, today())
                 if not d.tick(s, today()) and not reconciled:
                     agents.schedule(q, tenant, s, today())
@@ -196,7 +254,18 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                             "share",
                             "pulse",
                         )
-                        and not billing.valid(q, tenant, p["id"])
+                        and not billing.valid(
+                            q,
+                            tenant,
+                            next(
+                                (
+                                    x.get("parent", x["id"])
+                                    for x in s["items"]
+                                    if x["id"] == p["id"]
+                                ),
+                                p["id"],
+                            ),
+                        )
                     ):
                         abort(app.response_class("Payment required", status=402))
                     if issuer and action in ["approve", "review", "sign"]:
@@ -205,6 +274,15 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         )
                         if actor in row.get("authors", []):
                             abort(403)
+                    if action == "complete" and (
+                        issuer
+                        or any(
+                            (x.get("booking") or {}).get("evv")
+                            for x in s["items"]
+                            if x["id"] == p.get("id")
+                        )
+                    ):
+                        raise ValueError("Use Care desk for visit verification")
                     d.apply(s, action, p, today())
                     if action in ("share", "unshare", "cancel", "refund", "settle"):
                         monitoring.clear(q, tenant, p["id"])
@@ -217,7 +295,13 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         row = next(r for r in s["items"] if r["id"] == p["id"])
                         if actor not in row.setdefault("authors", []):
                             row["authors"].append(actor)
+            d.sync_household(s)
             if action in (
+                "cancel",
+                "refund",
+                "desk.authorize",
+                "desk.incident",
+                "desk.score",
                 "tick",
                 "suspend",
                 "vet",
@@ -288,6 +372,8 @@ def api():
                 or not all(isinstance(v, str) for v in data["fields"].values())
             ):
                 abort(400)
+            if data["action"].startswith("desk."):
+                abort(403)
             if set(roles) & portal.external:
                 if data["action"] not in (
                     "consent",
@@ -359,7 +445,9 @@ def display(s):
         for row in out["rows"]:
             if issuer:
                 row["actions"] = [
-                    a for a in row["actions"] if a not in ("settle", "refund")
+                    a
+                    for a in row["actions"]
+                    if a not in ("settle", "refund", "complete")
                 ]
             member = next((r for r in s["items"] if r["id"] == row["id"]), None)
             if member:
@@ -406,6 +494,56 @@ def display(s):
                     member["slots"]
                 )
     return out
+
+
+@app.route("/desk", methods=["GET", "POST"])
+def desk():
+    tenant, actor, roles = identity()
+    who = care.role(roles, not issuer)
+    try:
+        args = []
+        if request.method == "POST":
+            if not issuer and (
+                request.host.split(":")[0] not in ("localhost", "127.0.0.1")
+                or request.headers.get("Sec-Fetch-Site") == "cross-site"
+            ):
+                abort(403)
+            key = request.headers.get("Idempotency-Key")
+            data = request.get_json()
+            if (
+                not key
+                or len(key) > 100
+                or not isinstance(data, dict)
+                or not isinstance(data.get("fields"), dict)
+                or not all(isinstance(x, str) for x in data["fields"].values())
+            ):
+                abort(400)
+            args = [
+                "desk." + data["action"],
+                data["fields"],
+                int(data["rev"]),
+                actor + ":" + key,
+            ]
+        s, n = change(tenant, actor, *args, roles=roles)
+        return jsonify(**care.project(s, who, actor, today()), rev=n)
+    except requests.RequestException:
+        return {"error": "Partner exchange unavailable"}, 502
+    except (
+        KeyError,
+        TypeError,
+        ValueError,
+        AttributeError,
+        IndexError,
+        OverflowError,
+        OSError,
+    ) as e:
+        return {
+            "error": (
+                str(e)
+                if type(e) == ValueError
+                else "Check prerequisites, input and connector settings"
+            )
+        }, 422
 
 
 @app.get("/health")

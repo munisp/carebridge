@@ -31,8 +31,20 @@ def inspect(env, plans):
         errors.append("Notification signing key missing")
     if env.get("MODEL_URL") and not env.get("MODEL_NAME"):
         errors.append("MODEL_NAME missing")
+    if env.get("SMART_CLIENT_ID"):
+        for key in (
+            "FHIR_URL",
+            "SMART_KEY_FILE",
+            "SMART_KEY_ID",
+            "SMART_TOKEN_URL",
+            "SMART_SCOPES",
+        ):
+            if not env.get(key):
+                errors.append(key + " missing")
+        if not env.get("SMART_TOKEN_URL", "").startswith("https://"):
+            errors.append("SMART needs HTTPS")
     if env.get("FHIR_URL") and (
-        not env.get("FHIR_TOKEN")
+        (not env.get("FHIR_TOKEN") and not env.get("SMART_CLIENT_ID"))
         or not env.get("FHIR_TENANT")
         or not env["FHIR_URL"].startswith("https://")
     ):

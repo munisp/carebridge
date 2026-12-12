@@ -55,7 +55,11 @@ spec:
           resources:
             requests: {cpu: 250m, memory: 384Mi}
             limits: {cpu: "2", memory: 1536Mi}
-          volumeMounts: [{name: scratch, mountPath: /tmp}]
+          volumeMounts:
+            - {name: scratch, mountPath: /tmp}
+            {{- if and (eq $role "api") $.Values.smartKeySecret }}
+            - {name: smart, mountPath: /run/smart, readOnly: true}
+            {{- end }}
           {{- if eq $role "api" }}
           ports: [{name: http, containerPort: 8080}]
           readinessProbe:
@@ -70,7 +74,11 @@ spec:
           {{- else }}
           command: ["python","worker.py","serve"]
           {{- end }}
-      volumes: [{name: scratch, emptyDir: {sizeLimit: 256Mi}}]
+      volumes:
+        - {name: scratch, emptyDir: {sizeLimit: 256Mi}}
+        {{- if and (eq $role "api") $.Values.smartKeySecret }}
+        - {name: smart, secret: {secretName: {{ $.Values.smartKeySecret | quote }}}}
+        {{- end }}
 {{- end }}
 {{- end }}
 ---

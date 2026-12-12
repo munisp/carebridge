@@ -66,6 +66,7 @@ def reserve(q, tenant, subject, plan, now):
         if not row or not any(
             r["id"] == subject
             and r["state"] in ["Payment due", "Renewal due"]
+            and not r.get("parent")
             and r["plan"] == plan
             and r.get("consent")
             for r in json.loads(row[0])["items"]

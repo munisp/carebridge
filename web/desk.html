@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title>Care desk · CareBridge Africa</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <link rel="stylesheet" href="/style.css" />
+    <link rel="stylesheet" href="/desk.css" />
+  </head>
+  <body>
+    <header>
+      <b><i>✳</i> CareBridge Africa</b>
+      <nav>
+        <a href="/" id="back">Visits &amp; live monitoring</a
+        ><button id="refresh">Refresh</button
+        ><button id="out" hidden>Sign out</button>
+      </nav>
+      <small id="role"></small>
+    </header>
+    <main>
+      <section class="intro">
+        <div>
+          <label>CARE OPERATIONS</label>
+          <h1>Care desk</h1>
+        </div>
+        <label
+          >Member
+          <select id="member"></select
+        ></label>
+      </section>
+      <section id="stats"></section>
+      <div id="tabs"></div>
+      <div class="split">
+        <article>
+          <h2 id="group">Loading</h2>
+          <select aria-label="Task" id="task"></select>
+          <form id="run">
+            <div id="inputs"></div>
+            <button class="primary" id="submit">Save</button>
+          </form>
+          <p role="status" id="msg"></p>
+        </article>
+        <aside>
+          <input
+            type="search"
+            id="search"
+            placeholder="Filter by city, service or record"
+            aria-label="Search records"
+          />
+          <div id="records"></div>
+        </aside>
+      </div>
+    </main>
+    <script src="/desk.js"></script>
+  </body>
+</html>

@@ -3,6 +3,9 @@ import requests, os, re
 
 
 def tasks(s, t):
+    import care
+
+    yield from care.tasks(s, t)
     for r in s["items"]:
         if r["state"] == "Cancelled":
             continue
@@ -24,15 +27,14 @@ def fetch(p):
     code = p["source"]
     if not re.fullmatch(r"[A-Za-z0-9.-]{1,64}", code):
         raise ValueError("Invalid schedule id")
+    import exchange
+
     res = requests.get(
         os.environ["FHIR_URL"].rstrip("/") + "/Slot",
         params={"schedule": "Schedule/" + code, "status": "free", "_count": 25},
-        headers={
-            "Authorization": "Bearer " + os.environ["FHIR_TOKEN"],
-            "Accept": "application/fhir+json",
-        },
-        timeout=10,
+        headers=exchange.headers(os.environ["FHIR_URL"].rstrip("/")),
         allow_redirects=False,
+        timeout=10,
     )
     res.raise_for_status()
     slots = [i["resource"] for i in res.json().get("entry", [])]

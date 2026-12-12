@@ -1,0 +1,97 @@
+:root {
+  --accent: #11665c;
+  --glow: #ffbe88;
+}
+header a {
+  color: white;
+}
+header button {
+  color: white;
+}
+.split {
+  display: grid;
+  grid-template-columns: minmax(280px, 2fr) minmax(0, 3fr);
+  gap: 22px;
+  align-items: start;
+}
+#tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 24px 0;
+}
+#tabs button {
+  border-radius: 30px;
+}
+.split article,
+details {
+  border: 1px solid #dce4e7;
+  background: white;
+  border-radius: 16px;
+  padding: 22px;
+}
+.split h2 {
+  margin-top: 0;
+}
+.split label {
+  display: block;
+  margin: 16px 0;
+  text-transform: none;
+  font-size: 14px;
+  letter-spacing: 0;
+}
+.split input,
+.split textarea,
+.split select {
+  width: 100%;
+  display: block;
+  margin-top: 6px;
+  font-size: 16px;
+}
+#task {
+  background: #eef7f4;
+  color: #11534c;
+}
+summary {
+  font-weight: 650;
+  cursor: pointer;
+  color: #163653;
+}
+details {
+  margin-top: 12px;
+  overflow-wrap: anywhere;
+}
+details details {
+  padding: 10px;
+  background: #f7fafa;
+}
+dl {
+  margin: 0;
+}
+dt {
+  font-size: 13px;
+  color: #526275;
+  margin-top: 10px;
+}
+dd {
+  margin: 0;
+  white-space: pre-wrap;
+}
+#msg {
+  font-weight: 600;
+  color: #923613;
+}
+#stats article strong {
+  font-size: 24px;
+}
+@media (max-width: 750px) {
+  .split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  header {
+    gap: 8px;
+  }
+  main {
+    padding: 16px;
+  }
+}
