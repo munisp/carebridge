@@ -6,7 +6,7 @@ module.exports = {
   expo: {
     name: "CareBridge " + role,
     slug: "carebridge-" + role.toLowerCase(),
-    version: "0.4.0",
+    version: "0.5.0",
     plugins: ["expo-notifications"],
     ios: {
       bundleIdentifier: bundle,

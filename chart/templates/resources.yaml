@@ -1,6 +1,6 @@
 {{- $name := .Chart.Name }}
 {{- if not (has .Values.scheduler (list "temporal" "cron")) }}{{ fail "choose temporal or cron" }}{{ end }}
-{{- range $role := list "api" "worker" "alerts" }}
+{{- range $role := list "api" "worker" "alerts" "responder" "partners" }}
 {{- if or (ne $role "worker") (eq $.Values.scheduler "temporal") }}
 ---
 apiVersion: apps/v1
@@ -48,6 +48,7 @@ spec:
           envFrom: [{secretRef: {name: {{ $.Values.runtimeSecret }}}}]
           env:
             - {name: MODE, value: "deployed"}
+            - {name: PARTNER_WORKER, value: "dedicated"}
             - {name: PYTHONDONTWRITEBYTECODE, value: "1"}
             {{- if $.Values.dapr }}
             - {name: DAPR_PORT, value: "3500"}
@@ -57,7 +58,7 @@ spec:
             limits: {cpu: "2", memory: 1536Mi}
           volumeMounts:
             - {name: scratch, mountPath: /tmp}
-            {{- if and (eq $role "api") $.Values.smartKeySecret }}
+            {{- if and (ne $role "alerts") (ne $role "responder") $.Values.smartKeySecret }}
             - {name: smart, mountPath: /run/smart, readOnly: true}
             {{- end }}
           {{- if eq $role "api" }}
@@ -69,6 +70,10 @@ spec:
             httpGet: {path: /health, port: http}
             initialDelaySeconds: 25
             timeoutSeconds: 4
+          {{- else if eq $role "partners" }}
+          command: ["python","partners.py"]
+          {{- else if eq $role "responder" }}
+          command: ["python","responder.py"]
           {{- else if eq $role "alerts" }}
           command: ["python","alerts.py"]
           {{- else }}
@@ -76,7 +81,7 @@ spec:
           {{- end }}
       volumes:
         - {name: scratch, emptyDir: {sizeLimit: 256Mi}}
-        {{- if and (eq $role "api") $.Values.smartKeySecret }}
+        {{- if and (ne $role "alerts") (ne $role "responder") $.Values.smartKeySecret }}
         - {name: smart, secret: {secretName: {{ $.Values.smartKeySecret | quote }}}}
         {{- end }}
 {{- end }}
@@ -159,7 +164,7 @@ spec:
             - name: cycle
               image: {{ .Values.image | quote }}
               command: ["python","main.py","sweep"]
-              env: [{name: MODE, value: deployed}]
+              env: [{name: MODE, value: deployed},{name: PARTNER_WORKER, value: dedicated}]
               envFrom: [{secretRef: {name: {{ .Values.runtimeSecret }}}}]
               securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: ["ALL"]}}
               resources:

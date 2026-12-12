@@ -3,7 +3,7 @@ from pathlib import Path
 from contextlib import contextmanager
 from flask import Flask, request, jsonify, send_from_directory, abort
 import domain as d
-import ops
+import ops, automation, logistics, telemetry
 import portal, family, monitoring, care
 from flask import g
 import access, billing, agents, specialist, requests
@@ -43,6 +43,7 @@ with db() as q:
     if dsn:
         q("SELECT pg_advisory_xact_lock(487701)")
     monitoring.init(q)
+    logistics.init(q)
     access.init(q)
     ops.init(q)
     billing.init(q)
@@ -108,6 +109,7 @@ def identity():
 
 
 access.install(app, db, issuer)
+telemetry.install(app, db, dsn)
 ops.install(app, identity, db)
 billing.install(app, db, identity, dsn)
 monitoring.install(app, db, identity, dsn)
@@ -159,10 +161,11 @@ def today():
 
 def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
     with db() as q:
-        q(
-            "INSERT INTO spaces VALUES (?,0,?) ON CONFLICT DO NOTHING",
-            (tenant, json.dumps(d.seed(today()) if not issuer else d.blank())),
-        )
+        if not q("SELECT 1 FROM spaces WHERE tenant=?", (tenant,)).fetchone():
+            q(
+                "INSERT INTO spaces VALUES (?,0,?) ON CONFLICT DO NOTHING",
+                (tenant, json.dumps(d.seed(today()) if not issuer else d.blank())),
+            )
         n, raw = q(
             "SELECT rev,body FROM spaces WHERE tenant=?"
             + (" FOR UPDATE" if dsn else ""),
@@ -224,12 +227,54 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                     raise ValueError(
                         "Review existing billing contract before linking household"
                     )
-                care.apply(
-                    s, kind, p, today(), tenant, actor, care.role(roles, not issuer)
-                )
+                who = care.role(roles, not issuer)
+                if not automation.authorized(kind, roles):
+                    abort(403)
+                if kind in automation.forms:
+                    if issuer and kind == "reserve_slot":
+                        member = automation.lookup(s["items"], p["id"])
+                        if not billing.valid(
+                            q, tenant, member.get("parent", member["id"])
+                        ):
+                            abort(402)
+                    automation.apply(q, tenant, s, kind, p, today(), actor, who)
+                else:
+                    automation.gate(s, kind, p, today())
+                    if kind == "authorize" and any(
+                        x["member"] == p["id"] for x in logistics.open_cases(q, tenant)
+                    ):
+                        raise ValueError("Responder handoff required")
+                    care.apply(s, kind, p, today(), tenant, actor, who)
+                    if kind == "incident" and p["severity"] == "Critical":
+                        logistics.incident(
+                            q,
+                            tenant,
+                            p["id"],
+                            uuid.uuid4().hex,
+                            "Critical incident",
+                            time.time(),
+                        )
+                    if kind in ("stop_exchange", "allow_exchange", "plan", "authorize"):
+                        m = automation.lookup(s["items"], p["id"])
+                        c = m["care"]
+                        if kind in ("stop_exchange", "allow_exchange"):
+                            c.pop("sync", None)
+                        elif kind == "plan" and c.get("governance"):
+                            c["governance"]["state"] = "Draft"
+                        elif kind == "authorize":
+                            c.pop("request", None)
+                            visit = m["visits"][-1]
+                            for v in s["providers"]:
+                                for slot in v.get("carer", {}).get("slots", []):
+                                    if slot["id"] == visit.get("slot_id"):
+                                        slot["used"] = True
             elif action == "tick":
                 reconciled = billing.reconcile(q, s, tenant, today())
-                if not d.tick(s, today()) and not reconciled:
+                updated = automation.consume(q, tenant, s, today())
+                expired = d.tick(s, today())
+                before = json.dumps(s)
+                automation.advance(q, tenant, s, today())
+                if not (expired or updated or reconciled or json.dumps(s) != before):
                     agents.schedule(q, tenant, s, today())
                     return s, n
             else:
@@ -296,9 +341,14 @@ def change(tenant, actor, action=None, p=None, rev=None, key=None, roles=()):
                         if actor not in row.setdefault("authors", []):
                             row["authors"].append(actor)
             d.sync_household(s)
+            if action != "tick":
+                automation.advance(q, tenant, s, today())
             if action in (
                 "cancel",
                 "refund",
+                "desk.critical_visit",
+                "desk.screen",
+                "desk.withdraw_slot",
                 "desk.authorize",
                 "desk.incident",
                 "desk.score",
@@ -525,7 +575,12 @@ def desk():
                 actor + ":" + key,
             ]
         s, n = change(tenant, actor, *args, roles=roles)
-        return jsonify(**care.project(s, who, actor, today()), rev=n)
+        view = care.project(s, who, actor, today())
+        view["forms"] = {
+            k: v for k, v in view["forms"].items() if automation.authorized(k, roles)
+        }
+        with db() as q:
+            return jsonify(**automation.decorate(q, tenant, s, view), rev=n)
     except requests.RequestException:
         return {"error": "Partner exchange unavailable"}, 502
     except (
@@ -546,6 +601,15 @@ def desk():
         }, 422
 
 
+@app.get("/response-board")
+def response_board():
+    tenant, actor, roles = identity()
+    if "admin" not in roles:
+        abort(403)
+    with db() as q:
+        return jsonify(cases=logistics.open_cases(q, tenant))
+
+
 @app.get("/health")
 def health():
     return {"name": d.slug, "ready": True}
@@ -562,6 +626,15 @@ def sweep():
         tenants = q("SELECT tenant FROM spaces").fetchall()
     for (tenant,) in tenants:
         change(tenant, "scheduler", "tick", {})
+    if not issuer:
+        if os.getenv("SIMULATE_OPERATIONS") == "yes":
+            from simulation import process
+
+            for urgent in (True, False):
+                logistics.work(db, dsn, handler=process, only="sandbox", urgent=urgent)
+            change("sandbox", "simulator", "tick", {})
+    elif os.getenv("PARTNER_WORKER") != "dedicated":
+        logistics.work(db, dsn)
     agents.work(db, 5)
     ops.drain(db)
     billing.stop_renewals(db)

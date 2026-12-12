@@ -1,5 +1,6 @@
 """Durable family notifications, with provider receipt polling. No emergency dispatch."""
 
+import logistics
 import os, time, re, uuid, json, requests, logging
 
 
@@ -53,6 +54,7 @@ def open_incident(q, t, id, x, kind, now):
     if kind == "Device rule":
         x["auto"] = now
     ref = uuid.uuid4().hex
+    logistics.incident(q, t, id, ref, kind, now)
     x["incident"] = dict(id=ref, at=now, kind=kind)
     for actor, contact in x.get("recipients", {}).items():
         for channel in contact["channels"]:

@@ -1,7 +1,7 @@
 """Consent-scoped operational timeline. No clinical observations or tracking."""
 
 from common import find, text, date, require, uid
-import datetime as dt
+import datetime as dt, os
 from zoneinfo import ZoneInfo
 
 CHECKS = {
@@ -16,14 +16,26 @@ def today():
     return dt.datetime.now(ZoneInfo("Africa/Lagos")).date()
 
 
-def active(v, t):
+def primary_verified(v, t):
     c = v.get("carer", {})
     return bool(
         v["state"] == "Verified"
         and c.get("approved")
         and c["expires"] >= str(t)
-        and c.get("valid_until", "9999") >= str(t)
         and all(c.get("evidence", {}).get(k) for k in CHECKS)
+    )
+
+
+def active(v, t):
+    c = v.get("carer", {})
+    screening = c.get("screening", {})
+    return bool(
+        primary_verified(v, t)
+        and c.get("valid_until", "9999") >= str(t)
+        and (
+            (not screening and os.getenv("MODE") != "deployed")
+            or (screening.get("state") == "Cleared" and screening["until"] >= str(t))
+        )
     )
 
 
@@ -167,7 +179,11 @@ def project(s, r, t):
             role=c["job"],
             organization=v["name"],
             reviewed=c["reviewed"],
-            expires=c["expires"],
+            expires=min(
+                c["expires"],
+                c.get("valid_until", "9999"),
+                c.get("screening", {}).get("until", "9999"),
+            ),
             checks=list(CHECKS.values()),
         )
     return out

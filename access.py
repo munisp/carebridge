@@ -36,7 +36,7 @@ def install(app, db, issuer):
     def origin_check():
         if (
             request.method == "POST"
-            and request.path != "/events/stripe"
+            and request.path not in ("/events/stripe", "/telemetry")
             and not request.headers.get("Authorization")
             and request.headers.get("Origin") != origin
         ):

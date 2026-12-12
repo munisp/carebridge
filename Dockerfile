@@ -11,7 +11,7 @@ RUN pip install --no-cache-dir -r requirements.txt -r optional.txt
 COPY --from=edge /gateway .
 COPY --from=rules /engine .
 COPY *.py ./
-RUN rm -f desk_browser_check.py live_demo.py live_browser_check.py test_*.py browser_check.py family_browser_check.py temporal_check.py broker_check.py
+RUN rm -f pilot.py simulation.py desk_browser_check.py live_demo.py live_browser_check.py test_*.py browser_check.py family_browser_check.py temporal_check.py broker_check.py
 COPY web web
 COPY lake lake
 COPY start.sh .

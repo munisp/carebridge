@@ -88,6 +88,38 @@ function records() {
     d.append(node("summary", title), describe(v));
     out.append(d);
   }
+  if (state.emergencies?.length)
+    add(
+      "Responder queue · " + state.emergencies.length,
+      state.emergencies,
+      true,
+    );
+  if (
+    ["Settlement", "Network", "Business", "Connections", "Governance"].includes(
+      group,
+    ) &&
+    state.operations
+  ) {
+    add("Partner activity", state.operations);
+    if (group === "Settlement") add("Ledger totals · USD cents", state.journal);
+    if (group === "Business") {
+      add("Enrollment pipeline", state.leads);
+      add(
+        "Residential orders",
+        state.homes.flatMap((h) => h.orders || []),
+      );
+    }
+  }
+  if (group === "Settlement")
+    for (const link of selected.payment_links || []) {
+      if (link.url?.startsWith("https://checkout.stripe.com/")) {
+        const a = node("a", "Open test checkout · " + link.invoice);
+        a.href = link.url;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        out.append(a);
+      }
+    }
   if (group === "Living")
     for (const h of state.homes)
       add(
@@ -100,7 +132,7 @@ function records() {
           (h.open ? h.available + " beds available" : "On hold"),
         h,
       );
-  if (group === "Visits" || group === "Quality")
+  if (["Visits", "Quality", "Network"].includes(group))
     for (const p of state.providers)
       add(p.name + " · " + (p.verified ? "Verified" : "Review required"), p);
   for (const [k, v] of Object.entries(selected))
@@ -116,6 +148,11 @@ function inputs() {
     wrap = el("inputs");
   wrap.replaceChildren();
   const hints = {
+    destination: "Registered Stripe test account acct_…",
+    service: "Match the service on the booking",
+    radius_km: "Maximum travel radius in km",
+    reading_time: "Timestamp shown in recent readings",
+    device: "Registered gateway device ID",
     scheduled_time: "Local ISO date and time with +01:00",
     references: "Three reference IDs separated by commas",
     period: "YYYY-MM",
@@ -128,6 +165,15 @@ function inputs() {
     agreement: "Approved external payment agreement reference",
   };
   const lists = {
+    operation: (state.operations || []).filter((x) => x.state === "blocked"),
+    lead: (state.leads || []).filter((x) => x.state === "Invited"),
+    emergency: state.emergencies || [],
+    availability: state.providers.flatMap((x) => x.availability || []),
+    order_id: state.homes.flatMap((x) => x.orders || []),
+    visit: (selected.visit_receipts || []).map((v) => ({
+      id: v.receipt,
+      name: v.date,
+    })),
     dependent: state.members,
     order: selected.orders || [],
     home: state.homes,
@@ -222,7 +268,7 @@ async function sync(fields) {
     el("out").hidden = x.role === "demo";
     el("back").hidden = x.role === "facility";
     el("role").textContent =
-      x.role === "demo" ? "Sandbox · synthetic data only" : label(x.role);
+      x.role === "demo" ? "Sandbox · simulated services only" : label(x.role);
     options(
       member,
       x.members.map((m) => [m.id, m.name]),
@@ -236,6 +282,11 @@ async function sync(fields) {
       }),
     );
     show();
+    el("response").hidden = !state.emergencies?.length;
+    el("response").textContent =
+      "Open responder cases · " +
+      (state.emergencies?.length || 0) +
+      " · Follow the local emergency procedure now. A queued request does not confirm dispatch.";
     msg.textContent = fields ? "Saved · revision " + state.rev : "";
   } catch (e) {
     msg.textContent = e.message;
@@ -262,3 +313,27 @@ task.onchange = () => {
   inputs();
 };
 sync();
+
+// Update the urgent indicator without discarding an unfinished form.
+setInterval(async () => {
+  if (!["admin", "demo"].includes(state?.role)) return;
+  const status = el("response");
+  try {
+    const res = await fetch("/response-board", { cache: "no-store" });
+    if (res.status === 401) {
+      location.replace("/login?desk=1");
+      return;
+    }
+    if (!res.ok) throw Error();
+    const { cases } = await res.json();
+    status.hidden = !cases.length;
+    status.textContent =
+      "Open responder cases · " +
+      cases.length +
+      " · Refresh and open Governance. Follow your local emergency procedure immediately.";
+  } catch {
+    status.hidden = false;
+    status.textContent =
+      "Response board offline. Use your local escalation procedure.";
+  }
+}, 10000);

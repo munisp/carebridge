@@ -49,6 +49,7 @@ def shared(r):
 
 
 def clear(q, t, id):
+    q("DELETE FROM devices WHERE tenant=? AND subject=?", (t, id))
     q("DELETE FROM live_rooms WHERE tenant=? AND subject=?", (t, id))
     q(
         "UPDATE deliveries SET status='cancelled' WHERE tenant=? AND subject=? AND status='queued'",
@@ -268,6 +269,10 @@ def install(app, db, identity, dsn):
                     x["wearable"] = p["enabled"] is True
                     if not x["wearable"]:
                         x.pop("vitals", None)
+                        q(
+                            "DELETE FROM devices WHERE tenant=? AND subject=?",
+                            (tenant, id),
+                        )
                 elif a == "observe" and who == "beneficiary":
                     code = observation(x, p["reading"], id, now)
                     if (

@@ -1,6 +1,8 @@
 # CareBridge Africa
 
-**Version 0.4.0 • synthetic pilot**
+**Version 0.5.0 • supervised automation pilot**
+
+Start with [the new workflow and deployment guide](docs/AUTOMATION.md). Run `python pilot.py --serve` in a clean environment after installing requirements.txt. This exercises enrollment through simulated settlement and a critical visit drill. The 0.5.0 guide supersedes earlier screening, visit, pagination and payment instructions.
 
 Start with [Care desk and mobile pilot](docs/CARE-DESK.md). Run python main.py and open http://127.0.0.1:8113/desk.html after installing requirements. This guide supersedes earlier pricing and workflow notes.
 

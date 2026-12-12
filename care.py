@@ -154,6 +154,9 @@ form("Living", "purchase", "admin", "home item quantity cost_USD evidence")
 form("Living", "rent", "facility admin", "period")
 form("Living", "review", "beneficiary", "stars comment", stars=list("12345"))
 form("Living", "inspect", "admin", "home inspection inspection_expiry")
+import automation
+
+forms.update(automation.forms)
 global_actions = {
     "register",
     "inspect",
@@ -316,7 +319,7 @@ def apply(s, a, data, t, tenant, actor, who):
                 require(day <= t < month(day, n), "Expired or future check " + k)
                 dates.append(month(day, n) - dt.timedelta(days=1))
             require(
-                family.active(dict(v, carer=dict(carer, valid_until=str(t))), t),
+                family.primary_verified(v, t),
                 "Complete primary vetting first",
             )
             carer.update(controls=p, valid_until=str(min(dates)))
@@ -463,6 +466,7 @@ def apply(s, a, data, t, tenant, actor, who):
             grants[p["payer"]] = p["expires_date"]
     elif a == "verify_payment":
         bill = lookup(c["invoices"], p["invoice"])
+        require(not bill.get("checkout"), "Checkout reserved")
         if who == "sponsor" and not (
             bill["payer"] == actor
             or (g.assignment == r["id"] and bill["ref"].startswith("Rent "))
@@ -495,6 +499,11 @@ def apply(s, a, data, t, tenant, actor, who):
         c.update(p)
     elif a in ("import", "export", "document"):
         require(c.get("patient"), "Link a patient first")
+        if a == "export":
+            require(
+                not lookup(c["records"], p["record"]).get("pending"),
+                "Publication in progress",
+            )
         exchange.run(c, a, p, tenant, actor)
     elif a in ("note", "plan", "message", "round"):
         if a == "round":
@@ -609,6 +618,7 @@ def apply(s, a, data, t, tenant, actor, who):
             allocate(c, x, t)
     elif a == "receipt":
         bill = lookup(c["invoices"], p["invoice"])
+        require(not bill.get("checkout"), "Checkout reserved")
         require(
             bill["status"] == "Due" and cents(p, "paid_USD") == bill["amount"],
             "Amount mismatch or already paid",
@@ -704,6 +714,7 @@ def living(s, a, p, t, who, r):
         )
         h["shifts"].append(p)
     elif a == "inventory":
+        require(not h["stock"].get(p["item"], {}).get("pending"), "Purchase pending")
         h["stock"][p["item"]] = dict(
             count=number(p, "quantity", 0, 100000),
             minimum=number(p, "reorder", 0, 100000),
@@ -774,8 +785,8 @@ def project(s, who, actor, t):
         else:
             keys = {
                 "facility": "plan residence round orders mar",
-                "provider": "patient records plan note message round orders mar compositions exchange",
-                "beneficiary": "plan note message round residence records orders mar compositions grants exchange",
+                "provider": "patient records plan note message round orders mar compositions exchange governance reading_reviews",
+                "beneficiary": "plan note message round residence records orders mar compositions grants exchange governance sync",
                 "caregiver": "plan message orders mar",
             }[who]
             data = {k: c[k] for k in keys.split() if k in c}
@@ -783,7 +794,13 @@ def project(s, who, actor, t):
             data = dict(
                 data,
                 visit_receipts=[
-                    dict(receipt=x["receipt"], date=x["date"], audit=x.get("audit"))
+                    dict(
+                        receipt=x["receipt"],
+                        date=x["date"],
+                        audit=x.get("audit"),
+                        transfer=x.get("transfer"),
+                        settlement=x.get("settlement"),
+                    )
                     for x in m["visits"]
                 ],
             )
@@ -835,8 +852,8 @@ def project(s, who, actor, t):
             open=not h.get("hold") and h["inspection_expiry"] >= str(t),
         )
         if not staff and who != "facility":
-            for k in ("stock", "purchases", "shifts"):
-                home.pop(k)
+            for k in ("stock", "purchases", "shifts", "orders"):
+                home.pop(k, None)
         homes.append(home)
     providers = (
         [

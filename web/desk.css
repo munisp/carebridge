@@ -95,3 +95,16 @@ dd {
     padding: 16px;
   }
 }
+#response {
+  background: #fff1eb;
+  color: #8c240b;
+  border-left: 5px solid #ae4020;
+  padding: 15px;
+  font-weight: 650;
+}
+#records > a {
+  display: block;
+  padding: 12px;
+  background: #e0f5ed;
+  color: #105749;
+}

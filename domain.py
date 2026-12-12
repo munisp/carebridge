@@ -248,6 +248,23 @@ def apply(s, a, p, t):
         raise ValueError("Check consent, payment, visit date and membership status")
 
 
+def visit_text(b):
+    return " • ".join(
+        str(b[k])
+        for k in (
+            "service",
+            "provider",
+            "requested",
+            "date",
+            "slot",
+            "progress",
+            "confirmation",
+            "receipt",
+        )
+        if k in b
+    )
+
+
 def view(s, t):
     rows = []
     active = [r for r in s["items"] if r["state"] == "Active"]
@@ -268,14 +285,14 @@ def view(s, t):
         if r.get("last"):
             actions += ["refund"]
         status = ("Scheduled" if "date" in b else "Matching") if b else state
-        info = " • ".join(b.values()) if b else "No open request"
+        info = visit_text(b) if b else "No open request"
         report = (
             "Coordination log • "
             + r["name"]
             + "\n"
             + info
             + "\n"
-            + "\n".join(" • ".join(v.values()) for v in r["visits"])
+            + "\n".join(visit_text(v) for v in r["visits"])
             + "\nMembership entries (USD, simulated)\n"
             + "\n".join(
                 i["day"] + "  " + i["ref"] + "  " + money(i["amount"])

@@ -1,7 +1,7 @@
 """Explicit, patient-bound FHIR R4 exchange. Network destinations come from deployment config."""
 
 import os, re, time, uuid, json
-from urllib.parse import urlencode
+from urllib.parse import urlencode, urljoin, urlsplit
 import jwt, requests
 from common import require, uid
 
@@ -107,12 +107,33 @@ def run(c, a, p, tenant, actor):
                 params={"patient": patient, "_count": 50},
                 headers=h,
             )
-            require(
-                bundle.get("resourceType") == "Bundle"
-                and not any(l["relation"] == "next" for l in bundle.get("link", [])),
-                "Narrow partner export to a single page",
-            )
-            entries = [e["resource"] for e in bundle.get("entry", [])]
+            entries = []
+            seen = set()
+            while True:
+                require(
+                    bundle.get("resourceType") == "Bundle", "Expected a search bundle"
+                )
+                entries.extend(e["resource"] for e in bundle.get("entry", []))
+                require(len(entries) <= 250, "Narrow partner export to 250 records")
+                links = [
+                    l["url"] for l in bundle.get("link", []) if l["relation"] == "next"
+                ]
+                if not links:
+                    break
+                url = urljoin(base + "/" + kind, links[0])
+                u = urlsplit(url)
+                root = urlsplit(base)
+                require(
+                    len(links) == 1
+                    and len(seen) < 4
+                    and url not in seen
+                    and (u.scheme, u.netloc) == ("https", root.netloc)
+                    and u.path in (root.path + "/" + kind, root.path, root.path + "/")
+                    and not u.fragment,
+                    "Unsupported next page",
+                )
+                seen.add(url)
+                bundle = http("GET", url, headers=h)
         for x in entries:
             require(check(x, patient) == kind and x.get("id"), "Unexpected resource")
             if not any(y["body"] == x for y in records):

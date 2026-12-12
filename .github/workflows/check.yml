@@ -15,6 +15,8 @@ jobs:
           go-version: '1.24'
       - run: pip install -r requirements.txt -r optional.txt
       - run: make build test lake
+      - run: python pilot.py
       - run: pip install playwright && python -m playwright install --with-deps chromium
+      - run: python desk_browser_check.py && python family_browser_check.py
       - run: python live_browser_check.py
       - run: docker build -t carebridge-africa:ci .
