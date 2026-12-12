@@ -1,0 +1,247 @@
+from common import *
+
+slug = "carebridge-africa"
+admin = ["verify", "settle", "complete", "refund", "consent"]
+fees = {"Essential": 2900, "Standard": 5900, "Premium": 9900, "Executive": 19900}
+
+
+def blank():
+    return dict(items=[], providers=[], ledger=[])
+
+
+def seed(t):
+    s = blank()
+    for i, (name, city, plan) in enumerate(
+        [
+            ("Family 103", "Lagos", "Premium"),
+            ("Family 104", "Abuja", "Standard"),
+            ("Family 105", "Lagos", "Essential"),
+        ]
+    ):
+        apply(s, "provider", dict(name="Demo Clinic " + str(i), city=city), t)
+        apply(
+            s, "verify", dict(id=s["providers"][-1]["id"], proof="Synthetic check"), t
+        )
+        apply(
+            s,
+            "new",
+            dict(name=name, city=city, plan=plan, sponsor="Sponsor " + str(i)),
+            t,
+        )
+        p = dict(
+            id=s["items"][-1]["id"],
+            proof="Synthetic consent",
+            ref="DEMO" + str(i),
+            service="Visit coordination",
+        )
+        if i != 2:
+            apply(s, "consent", p, t)
+            apply(s, "settle", p, t)
+        if not i:
+            apply(s, "request", p, t)
+    return s
+
+
+allowances = {"Essential": 1, "Standard": 2, "Premium": 4, "Executive": 8}
+
+
+def prompt(r, t):
+    if r["state"] == "Renewal due":
+        return "Hold service • request renewal review"
+    if r["state"] != "Active":
+        return ""
+    b = r["booking"]
+    if b and "date" not in b and b["requested"] < str(t):
+        return "Escalate unanswered booking to coordinator"
+    if b and b.get("date", "9999") <= str(t):
+        return "Confirm attendance with beneficiary"
+    if r["renew"] <= str(t + dt.timedelta(days=3)):
+        return "Prepare renewal reminder • verify permission"
+    return ""
+
+
+def tick(s, t):
+    changed = False
+    for r in s["items"]:
+        if r["state"] == "Active" and r["renew"] <= str(t):
+            if r["booking"]:
+                r.setdefault("exceptions", []).append(
+                    "Reconcile expired booking " + str(r["booking"])
+                )
+            r["state"] = "Renewal due"
+            r["booking"] = None
+            changed = True
+    return changed
+
+
+def apply(s, a, p, t):
+    tick(s, t)
+    if a in ["new", "provider"]:
+        x = dict(id=uid(), name=text(p, "name"), city=text(p, "city"))
+        rows = s["items" if a == "new" else "providers"]
+        require(not any(r["name"] == x["name"] for r in rows), "Duplicate reference")
+        if a == "new":
+            require(p["plan"] in fees)
+            x.update(
+                sponsor=text(p, "sponsor"),
+                plan=p["plan"],
+                state="Consent needed",
+                booking=None,
+                visits=[],
+                renew="",
+            )
+        else:
+            x.update(state="Unverified")
+        rows.append(x)
+        return
+    if a == "verify":
+        x = find(s["providers"], p)
+        x.update(proof=text(p, "proof"), state="Verified")
+        return
+    r = find(s["items"], p)
+    state = r["state"]
+    b = r["booking"]
+    if a == "consent" and state == "Consent needed":
+        r.update(consent=text(p, "proof"), state="Payment due")
+    elif a == "settle" and state in ["Payment due", "Renewal due"]:
+        ref = text(p, "ref")
+        require(
+            not any(i["ref"] == ref for i in s["ledger"]), "Reference already posted"
+        )
+        s["ledger"].append(
+            dict(id=r["id"], ref=ref, amount=fees[r["plan"]], day=str(t))
+        )
+        r.update(state="Active", used=0, renew=str(t + dt.timedelta(days=30)), last=ref)
+    elif a == "refund" and r.get("last"):
+        ref = text(p, "ref")
+        require(not any(i["ref"] == ref for i in s["ledger"]), "Duplicate reference")
+        s["ledger"].append(
+            dict(
+                id=r["id"],
+                ref=ref,
+                amount=-fees[r["plan"]],
+                day=str(t),
+                reversal=r.pop("last"),
+            )
+        )
+        r.update(state="Cancelled", booking=None)
+    elif a == "request" and state == "Active" and not b:
+        require(
+            r.get("used", 0) < allowances[r["plan"]], "Period request allowance reached"
+        )
+        matches = [
+            v
+            for v in s["providers"]
+            if v["city"] == r["city"] and v["state"] == "Verified"
+        ]
+        require(matches, "No verified provider in this city. Escalate to operations.")
+        v = min(
+            matches,
+            key=lambda v: sum(
+                (i["booking"] or {}).get("provider") == v["name"] for i in s["items"]
+            ),
+        )
+        r["used"] = r.get("used", 0) + 1
+        r["booking"] = dict(
+            provider=v["name"], service=text(p, "service"), requested=str(t)
+        )
+    elif a == "confirm" and state == "Active" and b and "date" not in b:
+        day = date(p, "date")
+        require(
+            t <= day < dt.date.fromisoformat(r["renew"]),
+            "Choose a date inside this paid period",
+        )
+        b.update(date=str(day), confirmation=text(p, "confirmation"))
+    elif (
+        a == "complete" and state == "Active" and b and b.get("date", "9999") <= str(t)
+    ):
+        b.update(receipt=text(p, "receipt"))
+        r["visits"].append(b)
+        r["booking"] = None
+    elif a == "cancel" and state != "Cancelled":
+        r.update(state="Cancelled", booking=None, withdrawal=text(p, "reason"))
+        r.pop("consent", None)
+    else:
+        raise ValueError("Check consent, payment, visit date and membership status")
+
+
+def view(s, t):
+    rows = []
+    active = [r for r in s["items"] if r["state"] == "Active"]
+    for r in s["items"]:
+        b = r["booking"]
+        state = r["state"]
+        actions = {
+            "Consent needed": ["consent"],
+            "Payment due": ["settle"],
+            "Renewal due": ["settle"],
+            "Cancelled": [],
+            "Active": [
+                "complete" if b and "date" in b else "confirm" if b else "request"
+            ],
+        }[state]
+        if state != "Cancelled":
+            actions += ["cancel"]
+        if r.get("last"):
+            actions += ["refund"]
+        status = ("Scheduled" if "date" in b else "Matching") if b else state
+        info = " • ".join(b.values()) if b else "No open request"
+        report = (
+            "Coordination log • "
+            + r["name"]
+            + "\n"
+            + info
+            + "\n"
+            + "\n".join(" • ".join(v.values()) for v in r["visits"])
+            + "\nMembership entries (USD, simulated)\n"
+            + "\n".join(
+                i["day"] + "  " + i["ref"] + "  " + money(i["amount"])
+                for i in s["ledger"]
+                if i["id"] == r["id"]
+            )
+        )
+        rows.append(
+            dict(
+                id=r["id"],
+                title=r["name"],
+                subtitle=r["sponsor"] + " · " + r["city"],
+                value=money(fees[r["plan"]]),
+                meta=r["plan"],
+                status=status,
+                actions=actions,
+                urgent=bool(prompt(r, t)),
+                detail=prompt(r, t)
+                + "\n"
+                + info
+                + f"\nRequests used {r.get('used',0)}/{allowances[r['plan']]}"
+                + "\n".join(r.get("exceptions", []))
+                + "\nPeriod ends "
+                + (r["renew"] or "after activation + 30 days")
+                + " · Coordination only. No clinical advice or insurance.",
+                report=report,
+            )
+        )
+    for v in s["providers"]:
+        rows.append(
+            dict(
+                id=v["id"],
+                title=v["name"],
+                subtitle="Provider directory",
+                value=v["city"],
+                meta="Network",
+                status=v["state"],
+                actions=["verify"] if v["state"] == "Unverified" else [],
+                detail=v.get("proof", "Check registration and service agreement."),
+                report="Provider • " + v["name"],
+            )
+        )
+    values = [fees[r["plan"]] for r in active]
+    return dict(
+        metrics=[
+            ["Active families", len(active)],
+            ["30-day fees", money(engine(values, sum(values)))],
+            ["Open visits", sum(bool(r["booking"]) for r in active)],
+            ["Net posted", money(sum(i["amount"] for i in s["ledger"]))],
+        ],
+        rows=rows,
+    )

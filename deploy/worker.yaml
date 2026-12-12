@@ -1,0 +1,16 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: carebridge-africa-worker}
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: carebridge-africa-worker}
+  template:
+    metadata:
+      labels: {app: carebridge-africa-worker}
+    spec:
+      containers:
+      - name: temporal
+        image: carebridge-africa:pilot
+        command: ["python","worker.py"]
+        envFrom: [{secretRef: {name: carebridge-africa-runtime}}]
