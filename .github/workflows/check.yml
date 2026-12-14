@@ -6,18 +6,19 @@ jobs:
   checks:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with: {persist-credentials: false}
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065
         with:
           python-version: '3.12'
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff
         with:
           go-version: '1.24'
       - run: pip install -r requirements.txt -r optional.txt
       - run: make build test lake
       - run: python pilot.py
       - run: python broker_check.py
-      - uses: azure/setup-helm@v4
+      - uses: azure/setup-helm@1a275c3b69536ee54be43f2070a358922e12c8d4
         with: {version: v3.17.3}
       - run: helm lint chart && helm lint chart -f deploy/staging.yaml
       - run: pip install playwright && python -m playwright install --with-deps chromium
